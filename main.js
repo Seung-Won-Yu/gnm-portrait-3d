@@ -42,7 +42,7 @@ lamp(0.5, 1.0, -1.2, 1.5);
 scene.add(new THREE.HemisphereLight(new THREE.Color(0.92, 0.95, 1), new THREE.Color(0.55, 0.5, 0.46), 0.62));
 
 /* ---------- 불러오기 ---------- */
-const files = {"assets/face.glb.gz": 1054400, "assets/body.glb": 1342028, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 245139};
+const files = {"assets/face.glb.gz": 1055194, "assets/body.glb": 1391428, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 245139};
 const got = {}, total = Object.values(files).reduce((a, b) => a + b);
 async function grab(url, left = 2) {
   try { return await take(url); } catch (e) { if (!left) throw e; got[url] = 0; await new Promise((k) => setTimeout(k, 500)); return grab(url, left - 1); } // 끊기면 두 번까지 다시 받는다
@@ -105,10 +105,10 @@ function cloth(m, ch, u, v, k) {
     s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("#if defined( USE_NORMALMAP_TANGENTSPACE )", `{ vec3 g_ = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(mix(g_, normal, smoothstep(-.35, .1, dot(g_, normal)))); } // 실제 면과 너무 어긋난 방향은 면을 따른다
       #if defined( USE_NORMALMAP_TANGENTSPACE )`));
     s.fragmentShader = "uniform sampler2D uWeave;\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
-      float near_ = 1. / (1. + pow(length(fwidth(vMapUv)) * 700., 2.)); // 멀거나 늘어난 곳에서는 결을 옅게
-      diffuseColor.rgb *= 1. + (texture2D(uWeave, vMapUv * vec2(${u}., ${v}.)).${ch} - .5) * ${k} * near_;`).replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
-      { float h_ = texture2D(uWeave, vMapUv * vec2(${u}., ${v}.)).${ch} * near_ * .0011; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
-        normal = normalize(abs(dt) * normal - sign(dt) * (dFdx(h_) * r1 + dFdy(h_) * r2)); } // 실의 올록볼록함`);
+      float near_ = 1. / (1. + pow(length(fwidth(vMapUv)) * 5200., 3.)); // 멀거나 늘어난 곳에서는 결을 옅게
+      diffuseColor.rgb *= 1. + (texture2D(uWeave, vMapUv * vec2(${u}., ${v}.), .7).${ch} - .5) * ${k} * near_;`).replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+      { vec2 w_ = vMapUv * vec2(${u}., ${v}.); float z_ = near_ * .0011, h_ = texture2D(uWeave, w_, .9).${ch}, hx_ = (texture2D(uWeave, w_ + dFdx(w_), .9).${ch} - h_) * z_, hy_ = (texture2D(uWeave, w_ + dFdy(w_), .9).${ch} - h_) * z_; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
+        normal = normalize(abs(dt) * normal - sign(dt) * (hx_ * r1 + hy_ * r2)); } // 실의 올록볼록함`);
   };
 }
 // 눈을 감으면 접혀 있던 눈꺼풀이 펴지므로, 늘어난 주름 그림 대신 눈꺼풀 색을 쓴다
