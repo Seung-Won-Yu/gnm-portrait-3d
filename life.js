@@ -33,21 +33,34 @@ export function makeLife({ man, bones, body, calm }) {
     const low = a.y - base < 0.016, slow = body.v < 0.2; let turnBy = 0;
     const loose = () => { f.on = false; f.off.copy(f.p).sub(a).setY(0); f.offYaw = wrap(f.yaw - body.yaw); };
     if (f.on && (Math.hypot(f.p.x - a.x, f.p.z - a.z) > 0.9)) { f.on = false; f.off.set(0, 0, 0); f.offYaw = 0; }
-    if (f.on && (body.sit || !low)) loose();
+    if (f.on && (!low)) loose();
     if (f.on && f.u < 0 && o.u < 0) {
       const e = Math.hypot(f.p.x - a.x, f.p.z - a.z), y = Math.abs(wrap(f.yaw - body.yaw)), oe = o.on ? Math.hypot(o.p.x - o.a.x, o.p.z - o.a.z) : 0;
       if ((e > (slow ? 0.03 : 0.17) || y > (slow ? 0.16 : 0.5)) && e >= oe - 0.01) { f.u = 0; f.on = false; f.from.copy(f.p); f.offYaw = f.yaw; f.span = Math.min(1, 0.45 + e * 2.2 + y * 0.5); }
     }
     // 멈추는 중에 바닥을 스치는 발은 들어서 내려놓는다
-    if (!f.on && f.u < 0 && low && sp >= 0.5 && L.acc < -1 && !body.sit) { f.u = 0; f.from.copy(f.out); f.offYaw = body.yaw + f.offYaw; f.span = 0.5; }
+    if (!f.on && f.u < 0 && low && sp >= 0.5 && L.acc < -1) { f.u = 0; f.from.copy(f.out); f.offYaw = body.yaw + f.offYaw; f.span = 0.5; }
     if (f.u >= 0) {
       f.u += dt / (0.26 + 0.16 * f.span); const u = Math.min(1, f.u), k = u * u * u * (u * (6 * u - 15) + 10); f.out.copy(f.from).lerp(a, k); f.out.y = Math.max(a.y, base) + 0.055 * f.span * Math.sin(Math.PI * Math.min(1, u * 1.04)) ** 1.5; turnBy = wrap(f.offYaw - body.yaw) * (1 - k); f.tip = Math.sin(Math.PI * u) * (1 - u) * 0.5 * f.span;
-      if (u >= 1) { f.u = -1; f.tip = 0; f.off.set(0, 0, 0); f.offYaw = 0; if (low && !body.sit) { f.on = true; f.p.copy(a); f.yaw = body.yaw; } }
+      if (u >= 1) { f.u = -1; f.tip = 0; f.off.set(0, 0, 0); f.offYaw = 0; if (low) { f.on = true; f.p.copy(a); f.yaw = body.yaw; } }
     } else if (f.on) { f.out.set(f.p.x, a.y, f.p.z); turnBy = wrap(f.yaw - body.yaw); } else {
       const k = Math.exp(-dt * 11); f.off.multiplyScalar(k); f.offYaw *= k; f.out.copy(a).add(f.off); turnBy = f.offYaw;
-      if (low && !body.sit && sp < 0.5) { f.on = true; f.p.copy(f.out); f.yaw = body.yaw + f.offYaw; }
+      if (low && sp < 0.5) { f.on = true; f.p.copy(f.out); f.yaw = body.yaw + f.offYaw; }
     }
     if (f.tip) f.q.multiply(Q.setFromEuler(E.set(f.tip, 0, 0))); f.q.premultiply(Q.setFromAxisAngle(YUP, turnBy));
+  }
+  // 늘어진 손이 허벅지에 파묻히지 않게 팔을 바깥으로 벌린다. 허벅지는 옆 10.5cm, 앞뒤 10cm인 기둥으로 본다
+  const away = { left: 0, right: 0 }, NEAR = ["hand", "hand_middle_2", "hand_index_3", "hand_thumb_3"], side = V3(), front = V3();
+  function clear(s, dt) {
+    const g = s === "left" ? 1 : -1, arm = bones[`${s}_arm`]; let need = 0; side.set(Math.cos(body.yaw) * g, 0, -Math.sin(body.yaw) * g); front.set(Math.sin(body.yaw), 0, Math.cos(body.yaw));
+    bones[`${s}_leg`].getWorldPosition(A); bones[`${s}_knee`].getWorldPosition(B); arm.getWorldPosition(D);
+    for (const n of NEAR) {
+      const b = bones[`${s}_${n}`]; if (!b) continue; b.getWorldPosition(C); const k = (C.y - A.y) / (B.y - A.y); if (k < -0.25 || k > 1) continue;
+      T.copy(A).lerp(B, k); P.copy(C).sub(T); const z = P.dot(front) / 0.10; if (Math.abs(z) >= 1) continue;
+      need = Math.max(need, (0.105 * Math.sqrt(1 - z * z) * ss(k, -0.25, 0) + 0.017 - P.dot(side)) / Math.max(0.3, D.y - C.y));
+    }
+    away[s] += (clamp(need, 0, 0.3) - away[s]) * (1 - Math.exp(-dt * 14)); if (away[s] < 1e-3) return;
+    arm.getWorldQuaternion(q2); arm.parent.getWorldQuaternion(q3).invert(); arm.quaternion.copy(q3.multiply(q1.setFromAxisAngle(front, g * away[s])).multiply(q2)); arm.updateMatrixWorld(true);
   }
   const L = {
     feel: null, feelT: 0, pokes: 0, pokeT: 0, get tired() { return tired; }, breath: 0,
@@ -86,6 +99,7 @@ export function makeLife({ man, bones, body, calm }) {
       if (!calm) for (const s of ["left", "right"]) ["index", "middle", "ring", "pinky"].forEach((f, i) => { const b = bones[`${s}_hand_${f}_2`]; if (b) b.quaternion.multiply(Q.setFromEuler(E.set(-0.045 * Math.sin(t * 0.7 + i * 0.9 + (s === "left" ? 2 : 0)) * Math.sin(t * 0.23 + i), 0, 0))); });
       man.updateMatrixWorld(true);
       for (const s in foot) limb(bones[`${s}_leg`], bones[`${s}_knee`], bones[`${s}_foot`], foot[s].out, 1, v.set(Math.sin(body.yaw), 0, Math.cos(body.yaw)), foot[s].q, 0.004);
+      if (!body.sit) for (const s in foot) clear(s, dt); else away.left = away.right = 0;
     },
   };
   return L;

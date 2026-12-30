@@ -44,7 +44,7 @@ scene.environment = studio(renderer); scene.environmentIntensity = 0.55;
 const post = makePost(renderer, { light: touch });
 
 /* ---------- 불러오기 ---------- */
-const files = {"assets/face.glb.gz": 1055194, "assets/body.glb": 1398088, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 249032};
+const files = {"assets/face.glb.gz": 1055194, "assets/body.glb": 1362772, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 264905};
 const got = {}, total = Object.values(files).reduce((a, b) => a + b);
 async function grab(url, left = 2) {
   try { return await take(url); } catch (e) { if (!left) throw e; got[url] = 0; await new Promise((k) => setTimeout(k, 500)); return grab(url, left - 1); } // 끊기면 두 번까지 다시 받는다
