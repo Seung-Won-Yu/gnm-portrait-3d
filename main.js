@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { makeProps } from "./props.js";
+import { makeHair } from "./hair.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view"), load = $("load"), hint = $("hint");
@@ -40,7 +41,7 @@ lamp(0.5, 1.0, -1.2, 1.5);
 scene.add(new THREE.HemisphereLight(new THREE.Color(0.92, 0.95, 1), new THREE.Color(0.55, 0.5, 0.46), 0.62));
 
 /* ---------- 불러오기 ---------- */
-const files = {"assets/face.glb.gz": 1054400, "assets/body.glb": 1342028, "assets/hair.glb": 1101132, "assets/motion.bin.gz": 245139};
+const files = {"assets/face.glb.gz": 1054400, "assets/body.glb": 1342028, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 245139};
 const got = {}, total = Object.values(files).reduce((a, b) => a + b);
 async function grab(url, left = 2) {
   try { return await take(url); } catch (e) { if (!left) throw e; got[url] = 0; await new Promise((k) => setTimeout(k, 500)); return grab(url, left - 1); } // 끊기면 두 번까지 다시 받는다
@@ -62,14 +63,8 @@ async function take(url) {
 const draco = new DRACOLoader().setDecoderPath("https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/libs/draco/gltf/").preload();
 const loader = new GLTFLoader().setDRACOLoader(draco);
 const bones = {}, morphs = [], wind = { value: 0 }, sway = { value: new THREE.Vector3() }, weave = { value: null };
-const fine = [], strands = [], hairs = [], hairFar = { value: 0 };
+const mane = makeHair({ renderer, uniforms: { wind, sway } });
 
-// 머리카락은 머리뼈에 통째로 붙인다. 빛을 받는 방향은 머리 가운데에서 바깥쪽으로 잡는다
-function comb(o) {
-  const g = o.geometry, p = g.attributes.position, n = new Float32Array(p.count * 3); bones.head.add(o); o.position.copy(bones.head.userData.rest).negate(); o.quaternion.identity(); o.scale.set(1, 1, 1); o.frustumCulled = false; o.castShadow = o.receiveShadow = true;
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i) - 0.004, y = p.getY(i) - 0.42, z = p.getZ(i) - 0.052, l = Math.hypot(x, y, z) || 1; n[i * 3] = x / l; n[i * 3 + 1] = y / l; n[i * 3 + 2] = z / l; }
-  g.setAttribute("normal", new THREE.BufferAttribute(n, 3)); if (o.material.map) o.material.map.anisotropy = 8; g.computeBoundingBox(); hair(o.material, g.boundingBox.getCenter(new THREE.Vector3())); hairs.push(o); return o;
-}
 function add(gltf) {
   const list = []; gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((o) => { if (o.isMesh) list.push(o); });
@@ -79,7 +74,7 @@ function add(gltf) {
     root.traverse((b) => { if (b.isBone) { bones[b.name] = b; b.userData.pos = b.position.clone(); b.userData.rest = b.position.clone().add(b.parent.userData.rest ?? new THREE.Vector3()); } });
   }
   for (const o of list) {
-    if (!o.isSkinnedMesh) { strands.push(o); continue; }
+    if (!o.isSkinnedMesh) continue;
     const sk = new THREE.Skeleton(o.skeleton.bones.map((b) => bones[b.name]), o.skeleton.boneInverses);
     man.add(o); o.position.set(0, 0, 0); o.quaternion.identity(); o.scale.set(1, 1, 1); o.updateMatrixWorld(true); o.bind(sk, new THREE.Matrix4());
     o.frustumCulled = false; o.castShadow = o.receiveShadow = true;
@@ -115,27 +110,6 @@ function cloth(m, ch, u, v, k) {
         normal = normalize(abs(dt) * normal - sign(dt) * (dFdx(h_) * r1 + dFdy(h_) * r2)); } // 실의 올록볼록함`);
   };
 }
-// 머리카락: 끝으로 갈수록 고개 움직임을 늦게 따라가고 바람에 조금 흔들린다
-function hair(m, mid) {
-  Object.assign(m, { side: THREE.DoubleSide, transparent: false, alphaTest: 0.4, alphaToCoverage: true, depthWrite: true });
-  // 가장자리 투명도가 화면 자체에 남으면 페이지 배경이 흰 점으로 비친다: 색만 쓰고 투명도는 건드리지 않는다
-  Object.assign(m, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
-  m.color.setRGB(0.66, 0.6, 0.55);
-  m.onBeforeCompile = (s) => {
-    s.uniforms.uT = wind; s.uniforms.uS = sway; s.uniforms.uFar = hairFar;
-    s.uniforms.uMid = { value: mid };
-    s.vertexShader = "uniform float uT, uFar; uniform vec3 uS, uMid;\n" + s.vertexShader.replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\n objectNormal = normalize(mix(normalize(objectNormal), normalize(position - uMid), uFar * .6));").replace("#include <begin_vertex>", `#include <begin_vertex>
-      float tip = uv.y * uv.y;
-      transformed += tip * (uS + .0011 * vec3(sin(uT*1.7+position.y*38.+position.z*21.), .35*sin(uT*2.1+position.x*44.), sin(uT*1.3+position.x*29.)));`);
-    // 멀어지면 가닥마다 다른 색을 평균 쪽으로 모아 점처럼 튀지 않게 한다
-    s.fragmentShader = "uniform float uFar;\n" + s.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n float lum_ = dot(diffuseColor.rgb, vec3(.3, .6, .1)); vec3 mean_ = vec3(.235, .128, .062); diffuseColor.rgb = mix(diffuseColor.rgb, mean_ * mix(1., lum_ / .15, .45), uFar * .5); float top_ = dot(diffuseColor.rgb, vec3(.3, .6, .1)); diffuseColor.rgb *= mix(1., min(1., .19 / max(top_, .001)), uFar);");
-    // 가닥 그림도 한 단계 흐린 것을 써서, 멀리서는 가닥이 아니라 머리 뭉치로 보이게 한다
-    s.fragmentShader = s.fragmentShader.replace("#include <map_fragment>", "vec4 tex_ = texture2D(map, vMapUv, uFar * 3.); tex_.a = mix(tex_.a, smoothstep(.03, .22, tex_.a), uFar); diffuseColor *= tex_;");
-    s.fragmentShader = s.fragmentShader.replace("#include <opaque_fragment>", "outgoingLight = mix(outgoingLight, min(outgoingLight, diffuseColor.rgb * 1.5 + .01), uFar);\n#include <opaque_fragment>");
-    // 뒤집힌 가닥도 바깥쪽 법선으로 빛을 받아야 자글거리지 않는다
-    s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("gl_FrontFacing ? 1.0 : - 1.0", "1.0"));
-  };
-}
 // 눈을 감으면 접혀 있던 눈꺼풀이 펴지므로, 늘어난 주름 그림 대신 눈꺼풀 색을 쓴다
 const lidAmount = { value: new THREE.Vector2() };
 function lids(o) {
@@ -151,8 +125,8 @@ function skin(m, lid) {
   m.onBeforeCompile = (s) => {
     if (lid) {
       s.uniforms.uLid = lidAmount;
-      s.vertexShader = "attribute vec2 lid; varying vec2 vLid;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vLid = lid;");
-      s.fragmentShader = "uniform vec2 uLid; varying vec2 vLid;\n" + s.fragmentShader.replace("#include <opaque_fragment>", "outgoingLight = min(outgoingLight, diffuseColor.rgb * 1.7 + .10); // 목 옆이 하얗게 타지 않게\n#include <opaque_fragment>").replace("#include <map_fragment>", "#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.504,0.253,0.189), clamp(dot(vLid, uLid), 0., 1.));");
+      s.vertexShader = "attribute vec2 lid; varying vec2 vLid; varying float vTop;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vLid = lid; vTop = smoothstep(.470, .492, position.y + position.z * -.10); // 머리카락에 덮이는 두피");
+      s.fragmentShader = "uniform vec2 uLid; varying vec2 vLid; varying float vTop;\n" + s.fragmentShader.replace("#include <opaque_fragment>", "outgoingLight = min(outgoingLight, diffuseColor.rgb * 1.7 + .10); // 목 옆이 하얗게 타지 않게\n#include <opaque_fragment>").replace("#include <map_fragment>", "#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.504,0.253,0.189), clamp(dot(vLid, uLid), 0., 1.));\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.045, .025, .013), vTop);").replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 1., vTop);");
     }
     s.fragmentShader = s.fragmentShader.replace("#include <lights_physical_pars_fragment>", `#include <lights_physical_pars_fragment>
       void RE_Direct_Skin(const in IncidentLight L, const in vec3 P, const in vec3 N, const in vec3 V, const in vec3 cN, const in PhysicalMaterial M, inout ReflectedLight R){
@@ -416,9 +390,7 @@ function follower(dt) { // 카메라와 조명이 인물을 따라간다. 가까
   rig.position.set(man.position.x, 0, man.position.z);
   // 그림자 범위: 가까우면 얼굴에, 멀면 온몸에 해상도를 몰아준다
   const sc = key.shadow.camera, r = lerp(0.42, 1.2, far); if (Math.abs(sc.right - r) > 0.02) { sc.left = -r; sc.right = r; sc.top = lerp(0.42, 0.72, far); sc.bottom = -lerp(0.42, 1.75, far); sc.near = -1.5; sc.far = 4.2; sc.updateProjectionMatrix(); key.shadow.bias = -0.0004 - 0.0004 * far; key.shadow.normalBias = lerp(0.0015, 0.006, far); }
-  for (const o of fine) o.visible = d < 2.3; // 가는 가닥은 멀리서 보이지 않으니 그리지 않는다
-  hairFar.value = smoothstep(d, 1.4, 3.6);
-  for (const o of hairs) o.receiveShadow = d < 2.2; // 멀리서는 가닥 그림자가 자글거림으로만 보인다
+  mane.lod(d, camera, smoothstep(d, 1.4, 3.6));
 }
 function resize() {
   const w = innerWidth, h = innerHeight, narrow = w <= 820; renderer.setSize(w, h, false); camera.aspect = w / h;
@@ -439,14 +411,14 @@ function frame(now) {
 }
 const parse = async (u) => loader.parseAsync(await grab(u), "");
 try {
-  const [m, tex, ...g] = await Promise.all([grab("assets/motion.bin.gz"), new THREE.TextureLoader().loadAsync("assets/weave.webp"), ...Object.keys(files).filter((u) => u.includes(".glb")).map(parse)]);
-  readMotion(m); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8; weave.value = tex; g.forEach(add); strands.splice(0).forEach(comb); props.ready();
+  const [m, hairs, tex, ...g] = await Promise.all([grab("assets/motion.bin.gz"), grab("assets/strands_a.bin.gz"), new THREE.TextureLoader().loadAsync("assets/weave.webp"), ...Object.keys(files).filter((u) => u.includes(".glb")).map(parse)]);
+  readMotion(m); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8; weave.value = tex; g.forEach(add); mane.add(hairs, bones.head); props.ready();
   setView("전신"); dist.auto = false; camera.position.set(-0.9, 0.05, dist.full); controls.target.set(0, -0.33, 0.05); step(0.016); controls.update();
   await Promise.race([renderer.compileAsync(scene, camera), new Promise((k) => setTimeout(k, 6000))]); // 준비가 끝났다는 신호가 안 와도 6초 뒤에는 연다
   load.hidden = true; $("ui").hidden = false; resize(); camera.position.sub(controls.target).setLength(dist.full).add(controls.target); if (touch) hint.textContent = "끌면 돌아가고, 바닥을 누르면 그리로 걸어갑니다.";
   renderer.setAnimationLoop(frame); document.documentElement.dataset.ready = "1"; try { sessionStorage.removeItem("retry"); } catch {}
   grab("assets/cloth.bin.gz").then(dress).catch((e) => console.warn("옷 움직임 없이 보여 줍니다", e)).finally(() => { document.documentElement.dataset.cloth = "1"; });
-  for (const u of ["assets/hair_thin.glb", ...(touch ? [] : ["assets/hair_more.glb"])]) parse(u).then((x) => { add(x); const o = comb(strands.pop()); o.castShadow = false; o.visible = false; fine.push(o); }).catch(() => {});
+  if (!touch) grab("assets/strands_b.bin.gz").then((b) => mane.add(b, bones.head)).catch(() => {}); // 휴대폰은 앞 파일의 가닥만으로 그린다
 } catch (e) { console.error(e); fail("모델을 불러오지 못했습니다. 연결을 확인하고 새로고침해 주세요."); }
 
-window.__p = { step, setFace, setMove, setAuto, setView, setWalk, startAct, startSit, body, man, props, cur, head, eye, bones, morphs, camera, controls, renderer, scene, look, pose };
+window.__p = { mane, step, setFace, setMove, setAuto, setView, setWalk, startAct, startSit, body, man, props, cur, head, eye, bones, morphs, camera, controls, renderer, scene, look, pose };
