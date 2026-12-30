@@ -51,6 +51,8 @@ export function makeLife({ man, bones, body, calm }) {
       for (const [n, k] of [["spine_1", 0.30], ["spine_2", 0.35], ["spine_3", 0.35]]) turn(n, lean.x * k, twist.x * k, roll.x * k);
       turn("neck", -lean.x * 0.5, -twist.x * 0.35, -roll.x * 0.4 - shift.x * 0.012);
       turn("spine_3", -br * 0.007 + tired * 0.03, 0, 0); for (const s of ["left_shoulder", "right_shoulder"]) bones[s].position.y = bones[s].userData.pos.y + br * 0.0012 + tired * 0.003;
+      // 걸음마다 똑같지 않게: 팔 흔들림과 상체가 조금씩 달라진다
+      if (body.v > 0.3 && !calm) { const k = Math.min(1, body.v), n1_ = Math.sin(t * 0.9) * Math.sin(t * 0.37 + 1), n2_ = Math.sin(t * 0.71 + 2) * Math.sin(t * 0.29); turn("spine_2", n2_ * 0.018 * k, n1_ * 0.035 * k, n2_ * 0.014 * k); turn("left_arm", n1_ * 0.07 * k, 0, 0); turn("right_arm", n2_ * 0.07 * k, 0, 0); turn("head", n1_ * 0.02 * k, n2_ * 0.03 * k, 0); }
       // 손가락은 늘 아주 조금씩 움직인다
       if (!calm) for (const s of ["left", "right"]) ["index", "middle", "ring", "pinky"].forEach((f, i) => { const b = bones[`${s}_hand_${f}_2`]; if (b) b.quaternion.multiply(Q.setFromEuler(E.set(-0.045 * Math.sin(t * 0.7 + i * 0.9 + (s === "left" ? 2 : 0)) * Math.sin(t * 0.23 + i), 0, 0))); });
       man.updateMatrixWorld(true);

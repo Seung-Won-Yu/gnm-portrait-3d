@@ -32,10 +32,11 @@ export function makeHair({ renderer, uniforms }) {
       float at_ = (abs(tang.w) - 1.) / (${K} - 1.), tip_ = at_ * at_;
       transformed += tip_ * (uS + .0011 * vec3(sin(uT*1.7+position.y*38.+position.z*21.), .35*sin(uT*2.1+position.x*44.), sin(uT*1.3+position.x*29.)));
       { vec3 d_ = position - uAt; transformed += uPush * exp(-dot(d_, d_) * 420.) * at_ * (.6 + .4 * sin(position.x * 310. + position.z * 270.)); } // 손이나 커서가 스친 자리`;
+  // 가닥마다 밝기와 색이 조금씩 다르다. 스무 가닥에 한 가닥은 햇빛에 바랜 밝은 가닥, 뿌리는 짙고 끝은 옅다
   const widen = (px) => `#include <project_vertex>
       { vec3 t_ = normalize(mat3(modelViewMatrix) * tang.xyz), e_ = ${px ? "normalize(mvPosition.xyz)" : "vec3(0., 0., -1.)"}, s_ = cross(t_, e_); s_ /= max(length(s_), .02);
         float w_ = .00034 * uW * tint.a * 1.275 * mix(1., .28, smoothstep(.45, 1., at_)) * mix(.75, 1., smoothstep(0., .2, at_)), m_ = ${px ? "uPx * uMin * -mvPosition.z" : "0."}, f_ = max(w_, m_);
-        mvPosition.xyz += s_ * sign(tang.w) * f_ * .5; gl_Position = projectionMatrix * mvPosition; ${px ? "vT = t_; vHue = pow(tint.rgb, vec3(2.5)) * 1.28; float id_ = fract(sin(floor(float(gl_VertexID) / 16.) * 12.9898) * 43758.5453); vA = clamp((w_ / f_ - id_ * .55) / .45, 0., 1.); vAlong = at_; vOut = normalMatrix * normalize(position - uMid);" : ""} }`;
+        mvPosition.xyz += s_ * sign(tang.w) * f_ * .5; gl_Position = projectionMatrix * mvPosition; ${px ? "vT = t_; float id_ = fract(sin(floor(float(gl_VertexID) / 16.) * 12.9898) * 43758.5453), ib_ = fract(id_ * 71.31), ic_ = fract(id_ * 317.7); vHue = pow(tint.rgb, vec3(2.5)) * 1.46 * mix(.50, 1.42, ib_ * ib_ * .6 + ib_ * .4) * mix(.80, 1.16, at_); float gr_ = dot(vHue, vec3(.35, .5, .15)); vHue = mix(vHue, vec3(gr_) * vec3(1.30, .98, .62), .10 + .16 * ic_); if (ic_ > .945) vHue = vHue * 1.5 + vec3(.030, .023, .014) * at_; vA = clamp((w_ / f_ - id_ * .55) / .45, 0., 1.); vAlong = at_; vOut = normalMatrix * normalize(position - uMid);" : ""} }`;
   // 한 칸보다 가는 가닥은 흐리게 그리는 대신 그 비율만큼만 골라 그린다 (vA)
   const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.585, 0.63, 0.65), roughness: 1, metalness: 0, side: THREE.DoubleSide, alphaToCoverage: true });
   // 가장자리 투명도가 화면 자체에 남으면 페이지 배경이 비친다: 색만 쓰고 투명도는 건드리지 않는다
@@ -54,7 +55,7 @@ export function makeHair({ renderer, uniforms }) {
         { vec3 V_ = normalize(vViewPosition), lit_ = reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(.004)); float k_ = dot(lit_, vec3(.333)); vec3 L_ = directionalLights[0].direction;
           vec3 t1 = normalize(T_ + o_ * .10), t2 = normalize(T_ - o_ * .14), H_ = normalize(L_ + V_); float a1 = sqrt(max(0., 1. - pow(dot(t1, H_), 2.))), a2 = sqrt(max(0., 1. - pow(dot(t2, H_), 2.)));
           outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse; // 기본 반사는 어두운 골을 뿌옇게 만들어 뺀다
-          outgoingLight += k_ * (pow(a1, 90.) * .016 * vec3(1., .93, .82) + pow(a2, 22.) * .55 * diffuseColor.rgb) * (1. - uFar * .6);
+          outgoingLight += k_ * (pow(a1, 90.) * .024 * vec3(1., .88, .70) + pow(a2, 22.) * .55 * diffuseColor.rgb) * (1. - uFar * .6);
           outgoingLight += diffuseColor.rgb * vec3(1., .72, .45) * pow(clamp(dot(-V_, L_), 0., 1.), 4.) * .5; }
       #endif
       #include <opaque_fragment>`);
