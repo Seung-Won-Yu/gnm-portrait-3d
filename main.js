@@ -128,7 +128,7 @@ function cloth(m, ch, u, v, k) {
       s.vertexShader = "varying vec3 vRest, vRestN;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vRest = position * 25.; vRestN = normal;");
       s.fragmentShader = `uniform sampler2D uWeave; uniform vec2 uArm; varying vec3 vRest, vRestN;
       ` + s.fragmentShader.replace("#include <map_fragment>", `
-      float near_ = 1. / (1. + pow(length(fwidth(vViewPosition)) * 5200., 3.)), bad_; // 멀면 결을 옅게
+      float near_ = 1. / (1. + pow(length(fwidth(vViewPosition)) * 5200., 3.)), bad_, pit_; // 멀면 결을 옅게
       { vec2 a_ = dFdx(vMapUv) * 28., b_ = dFdy(vMapUv) * 28.; vec3 p_ = dFdx(vViewPosition), q_ = dFdy(vViewPosition); // 그림이 한쪽으로 눌리거나 밀도가 벗어난 정도
         float E = dot(p_, p_), F = dot(p_, q_), G = dot(q_, q_), e = dot(a_, a_), f = dot(a_, b_), g = dot(b_, b_), d_ = E * G - F * F, m_ = e * g - f * f, n_ = sqrt(max(m_, 0.) / max(d_, 1e-30));
         bad_ = 1. - (1. - smoothstep(1.6, 2.8, .5 * (G * e - 2. * F * f + E * g) / sqrt(max(d_ * m_, 1e-30)))) * smoothstep(120., 330., n_) * (1. - smoothstep(1000., 1700., n_)); }
@@ -136,10 +136,10 @@ function cloth(m, ch, u, v, k) {
       vec3 rx_ = dFdx(vRest), ry_ = dFdy(vRest), rn_ = abs(vRestN); bool side_ = rn_.x > max(rn_.y, rn_.z), top_ = rn_.y > rn_.z; // 방향을 섞으면 결이 겹쳐 물결무늬가 생기므로 하나만 고른다
       vec2 kp_ = side_ ? vRest.zy : top_ ? vRest.xz : vRest.xy, kx_ = side_ ? rx_.zy : top_ ? rx_.xz : rx_.xy, ky_ = side_ ? ry_.zy : top_ ? ry_.xz : ry_.xy;
       { vec3 o_ = vRest / 25.; float in_ = smoothstep(.032, .010, abs(abs(o_.x) - .184)) * smoothstep(.066, .034, abs(o_.z - .008)) * smoothstep(-.24, -.10, o_.y) * smoothstep(.13, .06, o_.y); // 팔과 몸통 사이 틈: 빛이 들지 않는 안쪽
-        diffuseColor.rgb *= 1. - vec3(.68, .73, .78) * in_ * (o_.x > 0. ? uArm.x : uArm.y); }
+        diffuseColor.rgb *= 1. - vec3(.68, .73, .78) * (pit_ = in_ * (o_.x > 0. ? uArm.x : uArm.y)); }
       float knit_ = textureGrad(uWeave, kp_, kx_ * 1.7, ky_ * 1.7).b; diffuseColor.rgb *= 1. + (knit_ - .5) * ${k} * near_;`).replace("#include <normal_fragment_maps>", `vec3 ng_ = normal;
       #include <normal_fragment_maps>
-      normal = normalize(mix(normal, ng_, bad_));
+      normal = normalize(mix(mix(normal, ng_, bad_), normalize(vViewPosition), .9 * smoothstep(.1, .7, pit_))); // 그늘진 틈에서는 성긴 면의 경계가 보이지 않게 방향을 하나로 모은다
       { float z_ = near_ * .0011, hx_ = (textureGrad(uWeave, kp_ + kx_, kx_ * 1.7, ky_ * 1.7).b - knit_) * z_, hy_ = (textureGrad(uWeave, kp_ + ky_, kx_ * 1.7, ky_ * 1.7).b - knit_) * z_; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
         normal = normalize(abs(dt) * normal - sign(dt) * (hx_ * r1 + hy_ * r2)); } // 실의 올록볼록함`);
     } else s.fragmentShader = "uniform sampler2D uWeave;\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
