@@ -29,6 +29,7 @@ python3 -m http.server 8000
 | `assets/hair.glb` | 기본 머리카락 |
 | `assets/hair_thin.glb`, `assets/hair_more.glb` | 화면이 열린 뒤 받는 가는 머리카락 (뒤엣것은 PC만) |
 | `assets/motion.bin.gz` | 동작 11개 (초당 30장) |
+| `assets/cloth.bin.gz` | 동작마다 계산한 셔츠·바지 주름 (화면이 열린 뒤 받음) |
 | `assets/weave.webp` | 가까이서 보이는 실 결 |
 
 ## 출처

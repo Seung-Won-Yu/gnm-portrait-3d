@@ -40,7 +40,7 @@ lamp(0.5, 1.0, -1.2, 1.5);
 scene.add(new THREE.HemisphereLight(new THREE.Color(0.92, 0.95, 1), new THREE.Color(0.55, 0.5, 0.46), 0.62));
 
 /* ---------- 불러오기 ---------- */
-const files = {"assets/face.glb.gz": 1074185, "assets/body.glb": 1735408, "assets/hair.glb": 1190172, "assets/motion.bin.gz": 232626};
+const files = {"assets/face.glb.gz": 1054400, "assets/body.glb": 1342028, "assets/hair.glb": 980180, "assets/motion.bin.gz": 245139};
 const got = {}, total = Object.values(files).reduce((a, b) => a + b);
 async function grab(url) {
   const r = await fetch(url);
@@ -58,49 +58,58 @@ async function grab(url) {
 }
 const draco = new DRACOLoader().setDecoderPath("https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/libs/draco/gltf/").preload();
 const loader = new GLTFLoader().setDRACOLoader(draco);
-const bones = {}, morphs = [], wind = { value: 0 }, sway = { value: new THREE.Vector3() }, drift = { value: new THREE.Vector3() }, weave = { value: null };
-const fine = []; const hairs = [], hairFar = { value: 0 };
+const bones = {}, morphs = [], wind = { value: 0 }, sway = { value: new THREE.Vector3() }, weave = { value: null };
+const fine = [], strands = [], hairs = [], hairFar = { value: 0 };
 
+// 머리카락은 머리뼈에 통째로 붙인다. 빛을 받는 방향은 머리 가운데에서 바깥쪽으로 잡는다
+function comb(o) {
+  const g = o.geometry, p = g.attributes.position, n = new Float32Array(p.count * 3); bones.head.add(o); o.position.copy(bones.head.userData.rest).negate(); o.quaternion.identity(); o.scale.set(1, 1, 1); o.frustumCulled = false; o.castShadow = o.receiveShadow = true;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i) - 0.004, y = p.getY(i) - 0.42, z = p.getZ(i) - 0.052, l = Math.hypot(x, y, z) || 1; n[i * 3] = x / l; n[i * 3 + 1] = y / l; n[i * 3 + 2] = z / l; }
+  g.setAttribute("normal", new THREE.BufferAttribute(n, 3)); if (o.material.map) o.material.map.anisotropy = 8; g.computeBoundingBox(); hair(o.material, g.boundingBox.getCenter(new THREE.Vector3())); hairs.push(o); return o;
+}
 function add(gltf) {
   const list = []; gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse((o) => { if (o.isMesh) list.push(o); });
   // 파일마다 든 뼈대를 하나로 합쳐 한 번만 움직인다
   if (!bones.hips) {
     const root = list[0].skeleton.bones.find((b) => b.name === "hips"); man.attach(root);
-    root.traverse((b) => { if (b.isBone) { bones[b.name] = b; b.userData.pos = b.position.clone(); } });
+    root.traverse((b) => { if (b.isBone) { bones[b.name] = b; b.userData.pos = b.position.clone(); b.userData.rest = b.position.clone().add(b.parent.userData.rest ?? new THREE.Vector3()); } });
   }
   for (const o of list) {
+    if (!o.isSkinnedMesh) { strands.push(o); continue; }
     const sk = new THREE.Skeleton(o.skeleton.bones.map((b) => bones[b.name]), o.skeleton.boneInverses);
     man.add(o); o.position.set(0, 0, 0); o.quaternion.identity(); o.scale.set(1, 1, 1); o.updateMatrixWorld(true); o.bind(sk, new THREE.Matrix4());
     o.frustumCulled = false; o.castShadow = o.receiveShadow = true;
     if (o.morphTargetDictionary) morphs.push(o);
     const m = o.material, n = m.name;
     if (m.map) m.map.anisotropy = 8;
-    if (n.startsWith("머리카락")) { o.geometry.computeBoundingBox(); hair(m, o.geometry.boundingBox.getCenter(new THREE.Vector3())); hairs.push(o); }
-    else if (n.startsWith("눈동자")) m.color.setScalar(0.72); // 눈꺼풀이 드리우는 그늘 몫
+    if (n.startsWith("눈동자")) m.color.setScalar(0.72); // 눈꺼풀이 드리우는 그늘 몫
     else if (n.startsWith("각막")) {
       o.material = new THREE.MeshPhysicalMaterial({ color: 0, roughness: 0.12, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, specularIntensity: 1 });
       o.castShadow = o.receiveShadow = false;
     } else if (n.startsWith("속눈썹") || n.startsWith("눈썹")) o.castShadow = false;
-    else if (n.startsWith("셔츠")) cloth(m, "b", 28, 28, 0.34, true);
-    else if (n.startsWith("청바지")) cloth(m, "g", 17, 15, 0.62, false);
+    else if (n.startsWith("셔츠")) cloth(m, "b", 28, 28, 0.34);
+    else if (n.startsWith("청바지")) cloth(m, "g", 17, 15, 0.62);
     if (n.startsWith("피부") || n.startsWith("가슴") || n.startsWith("손")) { if (n.startsWith("피부")) lids(o); skin(m, n.startsWith("피부")); }
   }
   return list;
 }
 // 옷감: 가까이에서 보이는 실 결을 덧입히고, 셔츠 아랫단은 움직임을 조금 늦게 따라온다
-function cloth(m, ch, u, v, k, hem) {
+function cloth(m, ch, u, v, k) {
   m.side = THREE.DoubleSide;
   m.onBeforeCompile = (s) => {
-    s.uniforms.uWeave = weave; s.uniforms.uDrift = drift; s.uniforms.uT = wind;
+    s.uniforms.uWeave = weave;
+    // 팔을 크게 들면 겨드랑이에서 뼈 행렬이 찌그러져 표면 방향이 뒤집힌다. 여인수 행렬로 바르게 돌린다
+    s.vertexShader = s.vertexShader.replace("#include <skinnormal_vertex>", `vec3 n0_ = objectNormal;
+      #include <skinnormal_vertex>
+      mat3 k_ = mat3(skinMatrix); objectNormal = mat3(cross(k_[1], k_[2]), cross(k_[2], k_[0]), cross(k_[0], k_[1])) * n0_ * sign(determinant(k_));`);
+    s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("#if defined( USE_NORMALMAP_TANGENTSPACE )", `{ vec3 g_ = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(mix(g_, normal, smoothstep(-.35, .1, dot(g_, normal)))); } // 실제 면과 너무 어긋난 방향은 면을 따른다
+      #if defined( USE_NORMALMAP_TANGENTSPACE )`));
     s.fragmentShader = "uniform sampler2D uWeave;\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
       float near_ = 1. / (1. + pow(length(fwidth(vMapUv)) * 700., 2.)); // 멀거나 늘어난 곳에서는 결을 옅게
       diffuseColor.rgb *= 1. + (texture2D(uWeave, vMapUv * vec2(${u}., ${v}.)).${ch} - .5) * ${k} * near_;`).replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
       { float h_ = texture2D(uWeave, vMapUv * vec2(${u}., ${v}.)).${ch} * near_ * .0011; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
         normal = normalize(abs(dt) * normal - sign(dt) * (dFdx(h_) * r1 + dFdy(h_) * r2)); } // 실의 올록볼록함`);
-    if (hem) s.vertexShader = "uniform vec3 uDrift; uniform float uT;\n" + s.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
-      float hem = step(.37, uv.y) * (1. - smoothstep(.38, .66, uv.y)); hem *= hem;
-      transformed += hem * (uDrift + .0016 * vec3(sin(uT*1.1+position.y*9.), 0., sin(uT*.9+position.x*14.)));`);
   };
 }
 // 머리카락: 끝으로 갈수록 고개 움직임을 늦게 따라가고 바람에 조금 흔들린다
@@ -161,17 +170,32 @@ function readMotion(buf) {
   M = h; M.data = new Int16Array(buf, 4 + n); M.B = h.joints.map((j) => ({ left_eye: "eye_l", right_eye: "eye_r" })[j] || j);
 }
 const NJ = 54, W = 3 + NJ * 4;
-const make = () => new Float32Array(W);
+const CK = 34, make = () => new Float32Array(W + CK); // 뒤 34칸은 옷 모양(셔츠 20, 바지 14)
+// 미리 계산해 둔 옷의 접힘과 당김을 동작에 맞춰 섞는다
+const wear = [];
+function dress(buf) {
+  const n = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), at = 4 + n; let first = W;
+  for (const [k, mat] of [["shirt", "셔츠 천"], ["pants", "청바지"]]) {
+    const c = h[k]; let mesh = null; man.traverse((o) => { if (o.isMesh && o.material.name.startsWith(mat)) mesh = o; }); const g = mesh.geometry, P = g.attributes.position, N = c.n; if (P.count !== N) throw new Error("옷 자료가 맞지 않습니다");
+    for (const [name, v] of Object.entries(c.clips)) { const m = M.clips[name]; m.cloth ??= {}; m.cloth[first] = { n: v.n, k: c.k, d: new Float32Array(buf, at + v.at, v.n * c.k) }; }
+    // 모양마다 위치 변화와 표면 방향 변화를 푼다 (앞 점과의 차이로 저장돼 있다)
+    const open = (from, scale) => { const raw = new Int8Array(buf, at + from, c.k * N * 3); return Array.from({ length: c.k }, (_, j) => { const D = new Float32Array(N * 3), z = scale ? scale[j] : 1; for (let e = 0; e < 3; e++) { let s = 0; const o = (j * 3 + e) * N; for (let i = 0; i < N; i++) { s = ((s + raw[o + i] + 128) & 255) - 128; D[i * 3 + e] = s * z; } } return D; }); };
+    const mp = open(c.at), mn = open(c.nat, c.ns);
+    g.morphAttributes = { position: mp.map((d) => new THREE.BufferAttribute(d, 3)), normal: mn.map((d) => new THREE.BufferAttribute(d, 3)) }; g.morphTargetsRelative = true; mesh.updateMorphTargets(); mesh.material.needsUpdate = true; wear.push([mesh, first, c.k]); first += c.k;
+  }
+}
 function sample(name, t, out) {
   const c = M.clips[name], base = c.at / 2; let f = t * c.fps;
   if (c.loop) f = ((f % c.n) + c.n) % c.n; else f = clamp(f, 0, c.n - 1);
   const a = Math.floor(f), b = c.loop ? (a + 1) % c.n : Math.min(a + 1, c.n - 1), k = f - a, d = M.data;
   for (let i = 0; i < W; i++) { const o = base + i * c.n; out[i] = (d[o + a] * (1 - k) + d[o + b] * k) / (i < 3 ? 10000 : 32767); }
+  out.fill(0, W); if (c.cloth) for (const s in c.cloth) { const q = c.cloth[s], x = Math.min(a, q.n - 1) * q.k, y = Math.min(b, q.n - 1) * q.k; for (let i = 0; i < q.k; i++) out[+s + i] = q.d[x + i] * (1 - k) + q.d[y + i] * k; }
   return out;
 }
 function mix(a, b, w) {
   if (w <= 0) return a;
   for (let i = 0; i < 3; i++) a[i] += (b[i] - a[i]) * w;
+  for (let i = W; i < W + CK; i++) a[i] += (b[i] - a[i]) * w;
   for (let i = 3; i < W; i += 4) {
     const s = a[i] * b[i] + a[i + 1] * b[i + 1] + a[i + 2] * b[i + 2] + a[i + 3] * b[i + 3] < 0 ? -w : w;
     for (let j = i; j < i + 4; j++) a[j] = a[j] * (1 - w) + b[j] * s;
@@ -251,9 +275,8 @@ function bodyStep(dt) {
   bones.spine_3.quaternion.multiply(Q.setFromEuler(E.set(-br * 0.007, 0, 0))); for (const s of ["left_shoulder", "right_shoulder"]) bones[s].position.y = bones[s].userData.pos.y + br * 0.0012;
   if (body.v > 0) bones.hips.quaternion.premultiply(Q.setFromEuler(E.set(0, 0, -body.yawV * body.v * 0.035)));
 
-  // 셔츠 아랫단이 늦게 따라온다
-  const ax = -body.yawV * 0.006 * Math.min(1, body.v), az = -body.v * 0.007 + Math.sin(body.gait * Math.PI * 4) * 0.004 * Math.min(1, body.v);
-  drift.value.x = damp(drift.value.x, ax, 6, dt); drift.value.z = damp(drift.value.z, az, 8, dt);
+  for (const [mesh, at, n] of wear) for (let i = 0; i < n; i++) mesh.morphTargetInfluences[i] = pose[at + i];
+
   props.update(body, dt);
 }
 
@@ -293,7 +316,7 @@ let shown = "";
 function marks() { // 눌린 단추 표시
   const s = [body.walk, body.sit === 1 || body.sit === 2 ? "앉기" : "", body.act, auto ? "자동" : ""].join("|"); if (s === shown) return; shown = s; const on = s.split("|"); pressed("daily", (t) => on.includes(t));
 }
-const SHOW = [[() => setWalk("걷기"), 9], [() => setWalk(null), 1.2], [() => startAct("손 인사"), 4.2], [() => startAct("머리 넘기기"), 4], [startSit, 6], [() => setMove("둘러보기"), 4.6], [startSit, 2.4], [() => startAct("마시기"), 6.8], [() => startAct("기지개"), 6.2], [() => setWalk("뛰기"), 6], [() => setWalk(null), 1.6], [() => startAct("휴대폰 보기"), 7.6]];
+const SHOW = [[() => setWalk("걷기"), 9], [() => setWalk(null), 1.2], [() => startAct("손 인사"), 4.2], [() => startAct("머리 넘기기"), 4], [startSit, 6], [() => setMove("둘러보기"), 4.6], [startSit, 2.4], [() => startAct("마시기"), 6.8], [() => startAct("기지개"), 7.2], [() => setWalk("뛰기"), 6], [() => setWalk(null), 1.6], [() => startAct("휴대폰 보기"), 7.6]];
 const LEN = { "끄덕이기": 1.7, "가로젓기": 2.0, "둘러보기": 4.6, "말하기": 3.6 };
 
 const KEY = { ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", ShiftLeft: "run", ShiftRight: "run" };
@@ -331,7 +354,7 @@ function step(dt) {
   if (follow) { gx += look.x * 0.55 * free; gy = (look.y - 0.15) * 0.3 * free; }
   let hx = gx * 0.55 + body.yawV * 0.22 * Math.min(1, body.v), hy = gy * 0.5, hz = 0, jaw = 0, ex = 0, ey = 0, shut = 0;
   if (!calm) { hx += Math.sin(time * 0.37) * 0.018 + Math.sin(time * 0.83) * 0.008; hy += Math.sin(time * 0.51) * 0.012; hz = Math.sin(time * 0.29) * 0.014; }
-  if (act === "기지개") { const w = env(body.actT, 1.1, 5.2); jaw = 0.42 * env(body.actT - 0.7, 0.9, 3.6) * (body.actT > 0.7 ? 1 : 0); shut = w; }
+  if (act === "기지개") { const w = env(body.actT - 1.6, 0.9, 3.2) * (body.actT > 1.6 ? 1 : 0); jaw = 0.42 * env(body.actT - 1.9, 0.9, 2.6) * (body.actT > 1.9 ? 1 : 0); shut = w; }
   if (act === "휴대폰 보기") { ey = -0.17 * busy; ex = 0.02 * busy; }
   if (act === "마시기") { const k = env(body.actT - 1.5, 0.7, 2.9) * (body.actT > 1.5 ? 1 : 0); ey = -0.12 * k; shut = 0.35 * k; jaw = 0.10 * k; }
   if (act === "머리 넘기기") shut = 0.35 * env(body.actT, 1, 3);
@@ -414,12 +437,13 @@ function frame(now) {
 const parse = async (u) => loader.parseAsync(await grab(u), "");
 try {
   const [m, tex, ...g] = await Promise.all([grab("assets/motion.bin.gz"), new THREE.TextureLoader().loadAsync("assets/weave.webp"), ...Object.keys(files).filter((u) => u.includes(".glb")).map(parse)]);
-  readMotion(m); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8; weave.value = tex; g.forEach(add); props.ready();
+  readMotion(m); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8; weave.value = tex; g.forEach(add); strands.splice(0).forEach(comb); props.ready();
   setView("전신"); dist.auto = false; camera.position.set(-0.9, 0.05, dist.full); controls.target.set(0, -0.33, 0.05); step(0.016); controls.update();
-  await renderer.compileAsync(scene, camera);
+  await Promise.race([renderer.compileAsync(scene, camera), new Promise((k) => setTimeout(k, 6000))]); // 준비가 끝났다는 신호가 안 와도 6초 뒤에는 연다
   load.hidden = true; $("ui").hidden = false; resize(); camera.position.sub(controls.target).setLength(dist.full).add(controls.target); if (touch) hint.textContent = "끌면 돌아가고, 바닥을 누르면 그리로 걸어갑니다.";
   renderer.setAnimationLoop(frame); document.documentElement.dataset.ready = "1";
-  for (const u of ["assets/hair_thin.glb", ...(touch ? [] : ["assets/hair_more.glb"])]) parse(u).then((x) => { const o = add(x)[0]; o.castShadow = false; o.visible = false; fine.push(o); }).catch(() => {});
+  grab("assets/cloth.bin.gz").then(dress).catch((e) => console.warn("옷 움직임 없이 보여 줍니다", e)).finally(() => { document.documentElement.dataset.cloth = "1"; });
+  for (const u of ["assets/hair_thin.glb", ...(touch ? [] : ["assets/hair_more.glb"])]) parse(u).then((x) => { add(x); const o = comb(strands.pop()); o.castShadow = false; o.visible = false; fine.push(o); }).catch(() => {});
 } catch (e) { console.error(e); fail("모델을 불러오지 못했습니다. 연결을 확인하고 새로고침해 주세요."); }
 
 window.__p = { step, setFace, setMove, setAuto, setView, setWalk, startAct, startSit, body, man, props, cur, head, eye, bones, morphs, camera, controls, renderer, scene, look, pose };
