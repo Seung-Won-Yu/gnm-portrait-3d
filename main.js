@@ -40,7 +40,7 @@ lamp(0.5, 1.0, -1.2, 1.5);
 scene.add(new THREE.HemisphereLight(new THREE.Color(0.92, 0.95, 1), new THREE.Color(0.55, 0.5, 0.46), 0.62));
 
 /* ---------- 불러오기 ---------- */
-const files = {"assets/face.glb.gz": 1054400, "assets/body.glb": 1342028, "assets/hair.glb": 980180, "assets/motion.bin.gz": 245139};
+const files = {"assets/face.glb.gz": 1054400, "assets/body.glb": 1342028, "assets/hair.glb": 1101132, "assets/motion.bin.gz": 245139};
 const got = {}, total = Object.values(files).reduce((a, b) => a + b);
 async function grab(url, left = 2) {
   try { return await take(url); } catch (e) { if (!left) throw e; got[url] = 0; await new Promise((k) => setTimeout(k, 500)); return grab(url, left - 1); } // 끊기면 두 번까지 다시 받는다
