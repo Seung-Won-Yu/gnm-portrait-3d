@@ -54,12 +54,12 @@ export function makeLife({ man, bones, body, calm }) {
   function clear(s, dt) {
     const g = s === "left" ? 1 : -1, arm = bones[`${s}_arm`]; let need = 0; side.set(Math.cos(body.yaw) * g, 0, -Math.sin(body.yaw) * g); front.set(Math.sin(body.yaw), 0, Math.cos(body.yaw));
     bones[`${s}_leg`].getWorldPosition(A); bones[`${s}_knee`].getWorldPosition(B); arm.getWorldPosition(D);
-    for (const n of NEAR) {
+    if (!body.sit) for (const n of NEAR) { // 앉으면 손을 무릎에 얹으므로 서서히 푼다
       const b = bones[`${s}_${n}`]; if (!b) continue; b.getWorldPosition(C); const k = (C.y - A.y) / (B.y - A.y); if (k < -0.25 || k > 1) continue;
       T.copy(A).lerp(B, k); P.copy(C).sub(T); const z = P.dot(front) / 0.10; if (Math.abs(z) >= 1) continue;
       need = Math.max(need, (0.105 * Math.sqrt(1 - z * z) * ss(k, -0.25, 0) + 0.017 - P.dot(side)) / Math.max(0.3, D.y - C.y));
     }
-    away[s] += (clamp(need, 0, 0.3) - away[s]) * (1 - Math.exp(-dt * 14)); if (away[s] < 1e-3) return;
+    away[s] += (clamp(need, 0, 0.3) - away[s]) * (1 - Math.exp(-dt * (body.sit ? 5 : 14))); if (away[s] < 1e-3) return;
     arm.getWorldQuaternion(q2); arm.parent.getWorldQuaternion(q3).invert(); arm.quaternion.copy(q3.multiply(q1.setFromAxisAngle(front, g * away[s])).multiply(q2)); arm.updateMatrixWorld(true);
   }
   const L = {
@@ -99,7 +99,7 @@ export function makeLife({ man, bones, body, calm }) {
       if (!calm) for (const s of ["left", "right"]) ["index", "middle", "ring", "pinky"].forEach((f, i) => { const b = bones[`${s}_hand_${f}_2`]; if (b) b.quaternion.multiply(Q.setFromEuler(E.set(-0.045 * Math.sin(t * 0.7 + i * 0.9 + (s === "left" ? 2 : 0)) * Math.sin(t * 0.23 + i), 0, 0))); });
       man.updateMatrixWorld(true);
       for (const s in foot) limb(bones[`${s}_leg`], bones[`${s}_knee`], bones[`${s}_foot`], foot[s].out, 1, v.set(Math.sin(body.yaw), 0, Math.cos(body.yaw)), foot[s].q, 0.004);
-      if (!body.sit) for (const s in foot) clear(s, dt); else away.left = away.right = 0;
+      for (const s in foot) clear(s, dt);
     },
   };
   return L;
