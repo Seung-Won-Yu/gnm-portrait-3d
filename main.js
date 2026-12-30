@@ -5,7 +5,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { makeProps } from "./props.js";
 import { makeHair } from "./hair.js";
 import { makeLife, limb } from "./life.js";
-import { studio, makePost } from "./post.js";
+import { studio, makePost, checkShadow } from "./post.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view"), load = $("load"), hint = $("hint");
@@ -19,7 +19,7 @@ let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" }); }
 catch { fail("이 브라우저에서는 3D 화면을 열 수 없습니다. 다른 브라우저로 열어 주세요."); throw new Error("WebGL 없음"); }
 renderer.setPixelRatio(clamp0(devicePixelRatio, 1.5, 2)); // 일반 모니터에서도 머리카락이 자글거리지 않게 조금 촘촘히 그린다
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = true; checkShadow(renderer);
 
 const BG = new THREE.Color(0.405, 0.404, 0.415);
 const scene = new THREE.Scene();
@@ -44,7 +44,7 @@ scene.environment = studio(renderer); scene.environmentIntensity = 0.55;
 const post = makePost(renderer, { light: touch });
 
 /* ---------- 불러오기 ---------- */
-const files = {"assets/face.glb.gz": 1055194, "assets/body.glb": 1362772, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 264905};
+const files = {"assets/face.glb.gz": 1055426, "assets/body.glb": 1356872, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 264699};
 const got = {}, total = Object.values(files).reduce((a, b) => a + b);
 async function grab(url, left = 2) {
   try { return await take(url); } catch (e) { if (!left) throw e; got[url] = 0; await new Promise((k) => setTimeout(k, 500)); return grab(url, left - 1); } // 끊기면 두 번까지 다시 받는다
@@ -124,7 +124,7 @@ function cloth(m, ch, u, v, k) {
     s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("#if defined( USE_NORMALMAP_TANGENTSPACE )", `{ vec3 g_ = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(mix(g_, normal, smoothstep(-.35, .1, dot(g_, normal)))); } // 실제 면과 너무 어긋난 방향은 면을 따른다
       #if defined( USE_NORMALMAP_TANGENTSPACE )`));
     s.fragmentShader = "uniform sampler2D uWeave;\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
-      float near_ = 1. / (1. + pow(length(fwidth(vMapUv)) * 5200., 3.)); // 멀거나 늘어난 곳에서는 결을 옅게
+      float near_ = 1. / (1. + pow(max(length(fwidth(vMapUv)), length(fwidth(vViewPosition))) * 5200., 3.)); // 멀거나 늘어난 곳에서는 결을 옅게. 그림이 성긴 조각은 실제 거리로 정해 빗금이 남지 않게
       diffuseColor.rgb *= 1. + (texture2D(uWeave, vMapUv * vec2(${u}., ${v}.), .7).${ch} - .5) * ${k} * near_;`).replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
       { vec2 w_ = vMapUv * vec2(${u}., ${v}.); float z_ = near_ * .0011, h_ = texture2D(uWeave, w_, .9).${ch}, hx_ = (texture2D(uWeave, w_ + dFdx(w_), .9).${ch} - h_) * z_, hy_ = (texture2D(uWeave, w_ + dFdy(w_), .9).${ch} - h_) * z_; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
         normal = normalize(abs(dt) * normal - sign(dt) * (hx_ * r1 + hy_ * r2)); } // 실의 올록볼록함`)
@@ -184,7 +184,7 @@ function skin(m, lid, rep) {
       #include <opaque_fragment>`)
       // 그림자 가장자리에서 붉은 빛이 먼저 새어 나온다 (살 속 산란)
       .replace("#include <lights_fragment_begin>", softShadow("vec3(.50, .95, 1.15)"));
-    s.fragmentShader = s.fragmentShader.replace("#include <lights_physical_pars_fragment>", wrapLight("vec3(.22, .07, .04)", ".8"));
+    s.fragmentShader = s.fragmentShader.replace("#include <lights_physical_pars_fragment>", wrapLight(lid ? "vec3(.22, .07, .04)" : "vec3(.20, .16, .14)", ".8"));
   };
 }
 
@@ -566,7 +566,7 @@ try {
   readMotion(m); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8; weave.value = tex; por.wrapS = por.wrapT = THREE.RepeatWrapping; por.anisotropy = 8; pores.value = por; g.forEach(add); mane.add(hairs, bones.head); props.ready();
   setView("전신"); dist.auto = false; camera.position.set(-0.9, 0.05, dist.full); controls.target.set(0, -0.33, 0.05); step(0.016); controls.update();
   await Promise.race([renderer.compileAsync(scene, camera), new Promise((k) => setTimeout(k, 6000))]); // 준비가 끝났다는 신호가 안 와도 6초 뒤에는 연다
-  load.hidden = true; $("ui").hidden = false; resize(); camera.position.sub(controls.target).setLength(dist.full).add(controls.target); if (touch) hint.textContent = "끌면 돌아가고, 바닥을 누르면 그리로 걸어갑니다.";
+  load.hidden = true; $("ui").hidden = false; resize(); camera.position.sub(controls.target).setLength(dist.full).add(controls.target);
   renderer.setAnimationLoop(frame); document.documentElement.dataset.ready = "1"; try { sessionStorage.removeItem("retry"); } catch {}
   grab("assets/cloth.bin.gz").then(dress).catch((e) => console.warn("옷 움직임 없이 보여 줍니다", e)).finally(() => { document.documentElement.dataset.cloth = "1"; });
   if (!touch) grab("assets/strands_b.bin.gz").then((b) => mane.add(b, bones.head)).catch(() => {}); // 휴대폰은 앞 파일의 가닥만으로 그린다

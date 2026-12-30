@@ -37,6 +37,7 @@
 </nav>
 <script>
   // 연결이 끊겨 프로그램을 못 받으면 한 번 다시 열고, 그래도 안 되면 알린다
+  if (matchMedia("(pointer:coarse)").matches) document.getElementById("hint").textContent = "끌면 돌아가고, 바닥을 누르면 그리로 걸어갑니다.";
   function lost() { let n = 1; try { n = +sessionStorage.retry || 0; sessionStorage.retry = n + 1; } catch {} if (n < 1) setTimeout(() => location.reload(), 600); else document.getElementById("loadText").textContent = "불러오지 못했습니다. 새로고침해 주세요."; }
 </script>
 <script type="module" src="main.js" onerror="lost()"></script>

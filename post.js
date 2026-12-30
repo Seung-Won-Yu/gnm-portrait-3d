@@ -14,6 +14,22 @@ export function studio(renderer) {
   const pm = new THREE.PMREMGenerator(renderer), e = pm.fromScene(s, 0.02).texture; pm.dispose(); s.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); return e;
 }
 
+// 일부 사파리는 그림자 비교를 늘 '그늘'로 돌려준다. 작은 판을 그려 빛 받은 쪽이 밝은지 보고, 아니면 깊이를 직접 견주는 계산으로 바꾼다
+export function checkShadow(renderer) {
+  const s = new THREE.Scene(), c = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10), l = new THREE.DirectionalLight(0xffffff, 3), m = new THREE.MeshLambertMaterial(), g = new THREE.PlaneGeometry(4, 4), t = new THREE.WebGLRenderTarget(4, 4), px = new Uint8Array(4);
+  const p = new THREE.Mesh(g, m); p.receiveShadow = true; c.position.z = 5; l.position.set(0, 0, 2); l.castShadow = true; l.shadow.mapSize.setScalar(16); s.add(p, l);
+  const b = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.1), m); b.position.set(3, 3, 0.5); b.castShadow = true; s.add(b);
+  renderer.setRenderTarget(t); renderer.render(s, c); renderer.readRenderTargetPixels(t, 1, 1, 1, 1, px); renderer.setRenderTarget(null);
+  [g, b.geometry, m, t, l].forEach((o) => o.dispose()); if (px[0] > 40 && !window.ownShadow) return;
+  renderer.shadowMap.type = THREE.BasicShadowMap;
+  const k = "shadowmap_pars_fragment", was = THREE.ShaderChunk[k];
+  THREE.ShaderChunk[k] = was.replace(/float depth = textureLod\( ?shadowMap, ?shadowCoord\.xy, ?0\.0 ?\)\.r;[\s\S]*?#endif/, `
+    float a_ = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.2832; shadow = 0.;
+    for (int i = 0; i < 9; i++) { float th_ = a_ + float(i) * 2.39996; shadow += step(shadowCoord.z, textureLod(shadowMap, shadowCoord.xy + vec2(cos(th_), sin(th_)) * sqrt((float(i) + .5) / 9.) * (shadowRadius + .6) / shadowMapSize, 0.).r); }
+    shadow /= 9.;`);
+  if (THREE.ShaderChunk[k] === was) console.warn("그림자 계산을 바꾸지 못했습니다");
+}
+
 export function makePost(renderer, { light = false } = {}) {
   const size = new THREE.Vector2(), v = "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }";
   const main = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
