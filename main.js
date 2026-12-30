@@ -4,6 +4,7 @@ import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { makeProps } from "./props.js";
 import { makeHair } from "./hair.js";
+import { makeLife, limb } from "./life.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("view"), load = $("load"), hint = $("hint");
@@ -182,41 +183,78 @@ function mix(a, b, w) {
 
 /* ---------- 몸: 걷기와 일상 동작 ---------- */
 const pose = make(), tmp = make();
-const body = { v: 0, want: 0, yaw: 0, yawV: 0, gait: 0, walk: null, goal: null, act: null, actT: 0, actW: 0, sit: 0, sitT: 0, sitW: 0, idle: 0, queue: null, path: 0 };
+const body = { v: 0, want: 0, yaw: 0, yawV: 0, gait: 0, walk: null, goal: null, act: null, actT: 0, actW: 0, sit: 0, sitT: 0, sitW: 0, idle: 0, queue: null, path: 0, route: null, face: null, doing: "", reach: null, real: false, actIn: 9, hold: 0, step: 0, scroll: 0 };
+const held = new Float32Array(3 + 54 * 4 + 34), grab3 = new THREE.Vector3(), grabQ = new THREE.Quaternion(), side3 = new THREE.Vector3();
 const ACT = { "손 인사": ["wave", "미소"], "기지개": ["stretch", "눈 감기"], "머리 넘기기": ["hair", null], "휴대폰 보기": ["phone", null], "마시기": ["drink", null] };
 const len = (c) => (M.clips[c].n - 1) / M.clips[c].fps;
 const keys = new Set(), fwd = new THREE.Vector3(), V = new THREE.Vector3();
 const DUR = 0.28;
-function startAct(n) {
+// 하던 동작을 끊을 때는 그 자세에서 부드럽게 풀린다
+function drop() { if (body.act && body.actW > 0.05 || body.reach) { held.set(pose); body.hold = 1; } body.act = null; body.reach = null; body.real = false; }
+function calmDown() { body.walk = null; body.goal = null; body.route = null; body.face = null; body.doing = ""; drop(); }
+function startAct(n, real = false, at = 0) {
   if (body.sit) { body.queue = () => startAct(n); return stopSit(); }
-  body.walk = null; body.goal = null; body.act = n; body.actT = 0;
+  if (!real) calmDown(); body.act = n; body.actT = at; body.actIn = 0; body.real = real;
   const f = ACT[n][1]; if (f === "미소") { setFace("미소"); body.faceBack = true; }
 }
-function startSit() { if (body.sit) return stopSit(); body.walk = null; body.goal = null; body.act = null; if (body.v > 0.05) { body.queue = startSit; return; } body.sit = 1; body.sitT = -0.25; props.place(man); }
+function startSit() { if (body.sit) return stopSit(); calmDown(); if (body.v > 0.05) { body.queue = startSit; return; } body.sit = 1; body.sitT = -0.25; props.place(man); }
 function stopSit() { if (body.sit === 1 || body.sit === 2) { body.sitT = body.sit === 2 ? 0 : Math.max(0, len("stand_up") * (1 - Math.max(0, body.sitT) / len("sit_down"))); body.sit = 3; } }
 function setWalk(m) { // null | "걷기" | "뛰기"
   if (m && body.sit) { body.queue = () => setWalk(m); return stopSit(); }
-  body.walk = m; body.goal = null; body.act = null; body.path = 0;
+  calmDown(); body.walk = m; body.path = 0;
 }
+// 물건 있는 곳까지 걸어가 몸을 돌린 뒤 할 일을 한다. 가구에 막히면 옆으로 돌아간다
+function goTo(name, spot, then) {
+  calmDown(); if (Math.hypot(spot.p.x - man.position.x, spot.p.z - man.position.z) > 7) { props.set(man.position.x + Math.sin(body.yaw) * 1.5, man.position.z + Math.cos(body.yaw) * 1.5, body.yaw); spot = name === "앉기" ? props.seat() : props.stand(); }
+  body.doing = name; const a = man.position, way = [];
+  for (const o of [props.chair, props.table]) { V.copy(spot.p).sub(a).setY(0); const L = V.length(); if (L < 0.3) break; V.divideScalar(L); const t = clamp((o.position.x - a.x) * V.x + (o.position.z - a.z) * V.z, 0, L), dx = a.x + V.x * t - o.position.x, dz = a.z + V.z * t - o.position.z, d = Math.hypot(dx, dz); if (d < 0.40 && t > 0.15 && t < L - 0.05) { const f = Math.sin(spot.yaw), g = Math.cos(spot.yaw), k = (a.x - o.position.x) * g - (a.z - o.position.z) * f > 0 ? 1 : -1; way.push(new THREE.Vector3(o.position.x + g * k * 0.62, 0, o.position.z - f * k * 0.62)); } }
+  way.push(spot.p); body.route = way; body.goal = way.shift(); body.stuck = 0; body.end = spot; body.then = then;
+}
+const doing = (n) => { const on = body.doing === n; if (on) calmDown(); return on; };
+function sitDown() { if (doing("앉기")) return; if (body.sit) return stopSit(); goTo("앉기", props.seat(), () => { startSit(); }); }
+function drink() { if (doing("마시기")) return; if (body.sit) { body.queue = drink; return stopSit(); } goTo("마시기", props.stand(), () => { body.reach = { kind: "마시기", t: 0 }; }); }
+function phone() { if (doing("휴대폰 보기")) return; if (body.sit) { body.queue = phone; return stopSit(); } calmDown(); body.doing = "휴대폰 보기"; body.reach = { kind: "휴대폰 보기", t: 0 }; }
+// 손이 물건에 가 있는 정도
+function reachStep(dt) {
+  const r = body.reach; if (!r) return 0; const cup = r.kind === "마시기", N1 = cup ? 0.75 : 0.5;
+  if (!body.act && !r.done) { if (body.v > 0.05) return 0; r.t += dt; if (r.t >= N1 + 0.12) { if (cup) props.take(); startAct(r.kind, true, cup ? 0.35 : 0.15); } return smoothstep(r.t, 0, N1); }
+  if (body.act) { const T = len(ACT[r.kind][0]), a = 1 - smoothstep(body.actIn, 0.12, cup ? 0.85 : 0.6), b = smoothstep(body.actT, T - (cup ? 1.25 : 0.95), T - 0.35); if (cup && props.held && body.actT > T - 0.22) { props.rest(); r.done = 1; r.t = 0; } if (!cup && body.actT > T - 0.12) { r.done = 1; r.t = 0; } return Math.max(a, b); }
+  r.t += dt; const w = 1 - smoothstep(r.t, 0.05, 0.6); if (w <= 0) { body.reach = null; body.doing = ""; } return w;
+}
+// 누르면 반응한다. 누른 곳을 보고, 머리·손·몸마다 다르게 움직인다
+function touched(h, ray) {
+  life.push(h.n, ray.direction); const free = !body.act && !body.reach && !body.doing && body.v < 0.05;
+  if (h.n === "head") { head.vx += ray.direction.x * 1.2; head.vy += 1.4; blink = 0; ray.at(h.at, side3); bones.head.worldToLocal(side3).add(bones.head.userData.rest); V.copy(ray.direction).transformDirection(grabM.copy(bones.head.matrixWorld).invert()); mane.rub(side3, V.multiplyScalar(0.8)); }
+  if (life.pokes >= 4) { life.mood("찡그림", 1.6); if (!move) setMove("가로젓기"); life.pokes = 0; return; }
+  if (h.n.endsWith("_hand") && free && !body.sit) return startAct("손 인사");
+  if (h.n.includes("foot") || h.n.includes("knee") || h.n.includes("leg")) { life.mood("놀람", 0.5, ["미소", 1.4]); glance.y = -0.5; glance.x = h.n.startsWith("left") ? 0.12 : -0.12; glance.t = 1.3; return; }
+  if (h.n !== "head") { glance.x = h.n.startsWith("left") ? 0.5 : h.n.startsWith("right") ? -0.5 : 0; glance.y = h.n.includes("arm") || h.n.includes("elbow") ? -0.16 : -0.28; glance.t = 1.0; }
+  life.mood("놀람", 0.32, ["미소", 1.8]);
+}
+const was3 = new THREE.Vector3(), rubbed = new THREE.Vector3(0, 0, 9), glance = { x: 0, y: 0, t: 0, w: 0 }, grabM = new THREE.Matrix4();
 function bodyStep(dt) {
   // 어디로, 얼마나 빨리
-  let want = 0, turnTo = null, run = false;
-  if (!body.sit && !body.act) {
+  let want = 0, turnTo = null, run = false, face = false;
+  if (!body.sit && !body.act && !body.reach) {
     const kx = (keys.has("right") ? 1 : 0) - (keys.has("left") ? 1 : 0), kz = (keys.has("up") ? 1 : 0) - (keys.has("down") ? 1 : 0);
     if (kx || kz) {
-      camera.getWorldDirection(fwd); const a = Math.atan2(fwd.x, fwd.z); turnTo = a + Math.atan2(-kx, kz); run = keys.has("run"); want = run ? 2.47 : 1.2; body.walk = null; body.goal = null;
+      camera.getWorldDirection(fwd); const a = Math.atan2(fwd.x, fwd.z); turnTo = a + Math.atan2(-kx, kz); run = keys.has("run"); want = run ? 2.47 : 1.2; if (body.walk || body.goal || body.face) calmDown();
     } else if (body.goal) {
+      body.stuck = body.v > 0.3 && man.position.distanceTo(was3) < 0.12 * dt ? (body.stuck || 0) + dt : 0; was3.copy(man.position); if (body.stuck > 0.8 && body.route?.length) { body.goal = body.route.shift(); body.stuck = 0; }
       V.copy(body.goal).sub(man.position); const d = Math.hypot(V.x, V.z);
-      if (d < 0.12) body.goal = null; else { turnTo = Math.atan2(V.x, V.z); run = d > 4; want = Math.min(run ? 2.47 : 1.2, 0.35 + d * 1.6); }
+      if (d < (body.route?.length ? 0.35 : body.doing ? 0.07 : 0.12)) { if (body.route?.length) body.goal = body.route.shift(); else { body.goal = null; if (body.doing) body.face = body.end; } } else { turnTo = Math.atan2(V.x, V.z); run = d > 4; want = Math.min(run ? 2.47 : 1.2, body.route?.length ? 1.1 : (body.doing ? 0.24 : 0.35) + d * 1.6); }
+    } else if (body.face) { // 자리에 서서 몸을 돌리고, 다 돌면 할 일을 시작한다
+      turnTo = body.face.yaw; face = true; man.position.x = damp(man.position.x, body.face.p.x, 4, dt); man.position.z = damp(man.position.z, body.face.p.z, 4, dt);
+      if (Math.abs(Math.sin((turnTo - body.yaw) / 2)) < 0.012 && Math.abs(body.yawV) < 0.12 && body.v === 0 && Math.hypot(man.position.x - body.face.p.x, man.position.z - body.face.p.z) < 0.012) { body.yaw = turnTo; body.yawV = 0; body.face = null; const f = body.then; body.then = null; turnTo = null; const n = body.doing; f(); if (body.reach) body.doing = n; }
     } else if (body.walk) { run = body.walk === "뛰기"; want = run ? 2.47 : 1.2; body.path += dt; const c = smoothstep(body.path, 1.2, 2.6); body.yawV = damp(body.yawV, c * (run ? 0.62 : 0.42), 3, dt); }
   }
   if (turnTo !== null) {
     let d = ((turnTo - body.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
-    body.yawV = damp(body.yawV, clamp(d * 4.5, -2.8, 2.8), 9, dt); if (Math.abs(d) > 1.2) want = Math.min(want, 0.7);
+    body.yawV = damp(body.yawV, clamp(d * 4.5, -2.8, 2.8), 9, dt); if (Math.abs(d) > 1.2) want = Math.min(want, body.doing ? 0.45 : 0.7);
   } else if (!body.walk) body.yawV = damp(body.yawV, 0, 9, dt);
   body.v += clamp(want - body.v, -3.6 * dt, 2.4 * dt); if (want === 0 && body.v < 0.02) body.v = 0;
-  body.yaw += body.yawV * dt * Math.min(1, body.v * 2 + (turnTo !== null ? 0.35 : 0));
-  man.rotation.y = body.yaw; man.position.x += Math.sin(body.yaw) * body.v * dt; man.position.z += Math.cos(body.yaw) * body.v * dt;
+  body.yaw += body.yawV * dt * Math.min(1, body.v * 2 + (turnTo !== null ? (face ? 0.85 : 0.35) : 0));
+  man.rotation.y = body.yaw; man.position.x += Math.sin(body.yaw) * body.v * dt; man.position.z += Math.cos(body.yaw) * body.v * dt; if (body.v > 0.05 && !(body.doing && !body.route?.length)) props.block(man.position);
 
   // 바탕 동작: 서기 <-> 걷기 <-> 뛰기
   body.idle += dt; sample("stand", body.idle, pose);
@@ -225,13 +263,17 @@ function bodyStep(dt) {
     const w = smoothstep(body.v, 0, 0.85), r = smoothstep(body.v, 1.25, 2.3), Tw = cw.n / cw.fps, Tr = cr.n / cr.fps;
     body.gait = (body.gait + (dt / lerp(Tw, Tr, r)) * clamp(body.v / lerp(cw.speed, cr.speed, r), 0.72, 1.1)) % 1;
     mix(pose, sample("walk", body.gait * Tw, tmp), w); if (r > 0) mix(pose, sample("run", body.gait * Tr, tmp), r);
-  } else body.gait = 0.12;
+  } else {
+    // 제자리에서 돌 때는 발을 번갈아 뗀다
+    body.step = damp(body.step, face || turnTo !== null ? Math.min(0.42, Math.abs(body.yawV) * 0.5) : 0, 8, dt);
+    if (body.step > 0.02) { body.gait = (body.gait + dt * 0.85) % 1; mix(pose, sample("walk", body.gait * cw.n / cw.fps, tmp), body.step); } else body.gait = 0.12;
+  }
 
   // 한 번 하는 동작
   if (body.act) {
-    const c = ACT[body.act][0], T = len(c); if (body.v < 0.25) body.actT += dt;
-    body.actW = Math.min(smoothstep(body.actT, 0, DUR), 1 - smoothstep(body.actT, T - DUR, T)); mix(pose, sample(c, body.actT, tmp), body.actW);
-    if (body.actT >= T) { body.act = null; if (body.faceBack && !auto) setFace("기본"); body.faceBack = false; }
+    const c = ACT[body.act][0], T = len(c); if (body.v < 0.25) body.actT += dt; body.actIn += dt;
+    body.actW = Math.min(body.real ? smoothstep(body.actIn, 0, 0.5) : smoothstep(body.actT, 0, DUR), 1 - smoothstep(body.actT, T - DUR, T)); mix(pose, sample(c, body.actT, tmp), body.actW);
+    if (body.actT >= T) { body.act = null; body.real = false; if (body.faceBack && !auto) setFace("기본"); body.faceBack = false; }
   }
   // 앉기
   if (body.sit) {
@@ -243,14 +285,28 @@ function bodyStep(dt) {
   }
   if (!body.sit && !body.act && body.v < 0.05 && body.queue) { const q = body.queue; body.queue = null; q(); }
 
-  const br = calm ? 0 : Math.sin(time * 1.35);
+  if (body.hold > 0) { body.hold = Math.max(0, body.hold - dt * 3.2); mix(pose, held, smoothstep(body.hold, 0, 1)); }
+  const rw = reachStep(dt); if (rw > 0) { // 손을 뻗는 동안 손가락 모양도 미리 잡는다
+    sample(ACT[body.reach.kind][0], body.reach.kind === "마시기" ? 1.5 : 0.9, tmp); for (let j = 0; j < NJ; j++) if (M.B[j].startsWith("right_hand_")) { const i = 3 + j * 4, k = body.reach.kind === "마시기" && !props.held ? rw * smoothstep(body.reach.done ? 0.6 - body.reach.t : body.reach.t, 0.45, 0.8) : rw * 0.6; let dot = 0; for (let c = 0; c < 4; c++) dot += pose[i + c] * tmp[i + c]; for (let c = 0; c < 4; c++) pose[i + c] = lerp(pose[i + c], dot < 0 ? -tmp[i + c] : tmp[i + c], k); }
+  }
   for (let j = 0; j < NJ; j++) {
     const b = bones[M.B[j]]; if (!b || M.B[j].startsWith("eye")) continue; const i = 3 + j * 4;
     b.quaternion.set(pose[i], pose[i + 1], pose[i + 2], pose[i + 3]).normalize();
   }
   bones.hips.position.copy(bones.hips.userData.pos).add(V.set(pose[0], pose[1], pose[2]));
-  bones.spine_3.quaternion.multiply(Q.setFromEuler(E.set(-br * 0.007, 0, 0))); for (const s of ["left_shoulder", "right_shoulder"]) bones[s].position.y = bones[s].userData.pos.y + br * 0.0012;
   if (body.v > 0) bones.hips.quaternion.premultiply(Q.setFromEuler(E.set(0, 0, -body.yawV * body.v * 0.035)));
+
+  man.rotation.y = body.yaw; life.over(dt, body.v < 0.02 && body.step < 0.03 && !body.sit);
+  if (rw > 0) {
+    if (body.reach.kind === "마시기") { props.grip(grab3, grabQ); const u = 1 - smoothstep(rw, 0.45, 1); if (!body.act || body.actT > 2) { side3.set(0, 0, -0.27 * u).applyAxisAngle(THREE.Object3D.DEFAULT_UP, body.yaw); grab3.add(side3); grab3.y += 0.13 * u; } } // 탁자 위로 들었다가 내려놓는다
+    else { side3.set(-0.088, 0.03, 0.045).applyAxisAngle(THREE.Object3D.DEFAULT_UP, body.yaw); bones.right_leg.getWorldPosition(grab3).add(side3); }
+    side3.set(-0.35, -0.5, -0.8).applyAxisAngle(THREE.Object3D.DEFAULT_UP, body.yaw); limb(bones.right_arm, bones.right_elbow, bones.right_hand, grab3, body.reach.kind === "마시기" ? smoothstep(rw, 0, 0.55) : rw, side3, body.reach.kind === "마시기" ? grabQ : null);
+  }
+  // 휴대폰을 엄지로 넘긴다
+  if (body.act === "휴대폰 보기") { const c = (body.actT * 0.62) % 1, sw = smoothstep(c, 0.1, 0.24) * (1 - smoothstep(c, 0.24, 0.55)), b = bones.right_hand_thumb_2; body.scroll += dt * 1.1 * smoothstep(c, 0.12, 0.2) * (1 - smoothstep(c, 0.2, 0.75)); if (b) b.quaternion.multiply(Q.setFromEuler(E.set(-0.22 * sw * body.actW, 0, 0.10 * sw * body.actW))); }
+  // 머리를 넘기면 손이 지나간 자리의 머리카락이 따라 눕는다
+  if (body.act === "머리 넘기기" && body.actT > 0.7 && body.actT < 2.9) { const b = bones.right_hand_middle_2 || bones.right_hand; b.getWorldPosition(side3); bones.head.worldToLocal(side3).add(bones.head.userData.rest); if (rubbed.z < 5) { V.copy(side3).sub(rubbed); mane.rub(side3, V.multiplyScalar(5)); } rubbed.copy(side3); } else rubbed.set(0, 0, 9);
+  mane.step(dt);
 
   for (const [mesh, at, n] of wear) for (let i = 0; i < n; i++) mesh.morphTargetInfluences[i] = pose[at + i];
 
@@ -271,14 +327,15 @@ const names = ["blink_l", "blink_r", "jaw", "smile", "frown", "pucker", "brow_up
 const cur = Object.fromEntries(names.map((n) => [n, 0]));
 let face = "기본", move = null, moveT = 0, auto = false, autoT = 0, autoI = 0;
 const eye = { x: 0, y: 0 }, head = { x: 0, y: 0, vx: 0, vy: 0, z: 0 }, look = { x: 0, y: 0, t: -99 }, dart = { x: 0, y: 0, next: 1 };
-let blink = -1, nextBlink = 1.8, time = 0;
+let behind = 0, aimW = 0, aimX = 0, aimY = 0, blink = -1, nextBlink = 1.8, time = 0;
 
 const pressed = (box, f) => { for (const b of $(box).children) b.setAttribute("aria-pressed", String(f(b.textContent))); };
 const setFace = (n) => { face = n; pressed("faces", (t) => t === n); };
 const setMove = (n) => { move = n; moveT = 0; };
 const setAuto = (v) => { auto = v; autoT = 0; autoI = 0; if (!v) { setFace("기본"); setWalk(null); } };
-const daily = { "걷기": () => setWalk(body.walk === "걷기" ? null : "걷기"), "뛰기": () => setWalk(body.walk === "뛰기" ? null : "뛰기"), "앉기": startSit };
-for (const n of Object.keys(ACT)) daily[n] = () => startAct(n);
+const daily = { // 물건을 쓰는 동작은 그 자리까지 걸어가서 한다
+  "걷기": () => setWalk(body.walk === "걷기" ? null : "걷기"), "뛰기": () => setWalk(body.walk === "뛰기" ? null : "뛰기"), "앉기": sitDown };
+for (const n of Object.keys(ACT)) daily[n] = { "마시기": drink, "휴대폰 보기": phone }[n] || (() => startAct(n));
 daily["자동"] = () => setAuto(!auto);
 const button = (box, n, f) => { const b = document.createElement("button"); b.type = "button"; b.textContent = n; b.onclick = f; $(box).append(b); };
 for (const n of Object.keys(daily)) button("daily", n, () => { if (n !== "자동" && auto) setAuto(false); body.queue = null; if (dist.want < 2.4) setView("전신"); daily[n](); });
@@ -291,13 +348,13 @@ for (const n of ["전신", "얼굴"]) button("views", n, () => setView(n));
 setFace("기본"); setTab("일상");
 let shown = "";
 function marks() { // 눌린 단추 표시
-  const s = [body.walk, body.sit === 1 || body.sit === 2 ? "앉기" : "", body.act, auto ? "자동" : ""].join("|"); if (s === shown) return; shown = s; const on = s.split("|"); pressed("daily", (t) => on.includes(t));
+  const s = [body.walk, body.sit === 1 || body.sit === 2 ? "앉기" : "", body.act || body.doing, auto ? "자동" : ""].join("|"); if (s === shown) return; shown = s; const on = s.split("|"); pressed("daily", (t) => on.includes(t));
 }
-const SHOW = [[() => setWalk("걷기"), 9], [() => setWalk(null), 1.2], [() => startAct("손 인사"), 4.2], [() => startAct("머리 넘기기"), 4], [startSit, 6], [() => setMove("둘러보기"), 4.6], [startSit, 2.4], [() => startAct("마시기"), 6.8], [() => startAct("기지개"), 7.2], [() => setWalk("뛰기"), 6], [() => setWalk(null), 1.6], [() => startAct("휴대폰 보기"), 7.6]];
+const SHOW = [[() => setWalk("걷기"), 9], [() => setWalk(null), 1.2], [() => startAct("손 인사"), 4.2], [() => startAct("머리 넘기기"), 4], [sitDown, 6], [() => setMove("둘러보기"), 4.6], [() => stopSit(), 2.4], [drink, 8.4], [() => startAct("기지개"), 7.2], [() => setWalk("뛰기"), 6], [() => setWalk(null), 1.6], [phone, 8.4]];
 const LEN = { "끄덕이기": 1.7, "가로젓기": 2.0, "둘러보기": 4.6, "말하기": 3.6 };
 
 const KEY = { ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", ShiftLeft: "run", ShiftRight: "run" };
-addEventListener("keydown", (e) => { const k = KEY[e.code]; if (!k || e.metaKey || e.ctrlKey || e.altKey) return; if (k !== "run") { e.preventDefault(); if (auto) setAuto(false); if (body.sit) stopSit(); if (dist.want < 2.4) setView("전신"); } keys.add(k); });
+addEventListener("keydown", (e) => { const k = KEY[e.code]; if (!k || e.metaKey || e.ctrlKey || e.altKey) return; if (k !== "run") { e.preventDefault(); if (auto) setAuto(false); if (body.sit) stopSit(); else if (body.act || body.reach) calmDown(); if (dist.want < 2.4) setView("전신"); } keys.add(k); });
 addEventListener("keyup", (e) => keys.delete(KEY[e.code])); addEventListener("blur", () => keys.clear());
 
 addEventListener("pointermove", (e) => {
@@ -306,11 +363,22 @@ addEventListener("pointermove", (e) => {
 });
 let down = null; const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
 canvas.addEventListener("pointerdown", (e) => { look.x = (e.clientX / innerWidth) * 2 - 1; look.y = 1 - (e.clientY / innerHeight) * 2; look.t = time; down = e.isPrimary ? [e.clientX, e.clientY, time] : null; });
-canvas.addEventListener("pointerup", (e) => { // 바닥을 누르면 그리로 걸어간다
+const point = (e) => { camera.updateMatrixWorld(); ray.setFromCamera(V.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2, 0), camera); };
+const things = () => { const h = ray.intersectObjects([props.chair, props.table, props.mug], true)[0]; if (!h) return null; let o = h.object; while (o.parent && ![props.chair, props.table, props.mug].includes(o)) o = o.parent; return { at: h.distance, act: o === props.chair ? sitDown : drink }; };
+// 커서가 머리카락을 스치면 그 방향으로 흐트러진다. 누를 수 있는 곳에서는 손가락 모양이 된다
+const sweep = { x: 0, y: 0, t: 0 }, ball = new THREE.Sphere(new THREE.Vector3(), 0.125);
+canvas.addEventListener("pointermove", (e) => {
+  if (!document.documentElement.dataset.ready) return; const now = performance.now(), dx = e.clientX - sweep.x, dy = e.clientY - sweep.y, gap = now - sweep.t; sweep.x = e.clientX; sweep.y = e.clientY; sweep.t = now; if (e.buttons && e.pointerType !== "touch") return; point(e);
+  bones.head.getWorldPosition(ball.center); ball.center.y += 0.10; if (gap < 120 && ray.ray.intersectSphere(ball, side3) && side3.y > ball.center.y - 0.02) { bones.head.worldToLocal(side3).add(bones.head.userData.rest); V.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(dx).addScaledVector(side3b.setFromMatrixColumn(camera.matrixWorld, 1), -dy); V.transformDirection(grabM.copy(bones.head.matrixWorld).invert()); mane.rub(side3, V.multiplyScalar(Math.min(0.16, Math.hypot(dx, dy) * 0.006))); }
+  if (e.pointerType === "mouse") canvas.style.cursor = life.hit(ray.ray) || things() ? "pointer" : "";
+});
+const side3b = new THREE.Vector3();
+canvas.addEventListener("pointerup", (e) => { // 인물을 누르면 반응하고, 물건을 누르면 쓰고, 바닥을 누르면 그리로 걸어간다
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8 || time - down[2] > 0.5) return;
-  camera.updateMatrixWorld(); ray.setFromCamera(V.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2, 0), camera); ground.constant = -M.floor;
+  point(e); ground.constant = -M.floor;
+  const h = life.hit(ray.ray), o = things(); if (h && !(o && o.at < h.at)) return touched(h, ray.ray); if (o) { if (auto) setAuto(false); return o.act(); }
   if (!ray.ray.intersectPlane(ground, hit) || hit.distanceTo(camera.position) > 14 || Math.hypot(hit.x - man.position.x, hit.z - man.position.z) < 0.35) return;
-  if (auto) setAuto(false); const g = hit.clone(); const go = () => { body.walk = null; body.act = null; body.goal = g; props.mark(g); }; if (body.sit) { body.queue = go; stopSit(); } else go();
+  if (auto) setAuto(false); const g = hit.clone(); props.block(g, 0.42); const go = () => { calmDown(); body.goal = g; props.mark(g); }; if (body.sit) { body.queue = go; stopSit(); } else go();
 });
 
 const E = new THREE.Euler(), Q = new THREE.Quaternion(), dir = new THREE.Vector3(), headAt = new THREE.Vector3();
@@ -319,7 +387,7 @@ const env = (t, a, b) => smoothstep(t, 0, a) * (1 - smoothstep(t, b - a, b));
 
 function step(dt) {
   time += dt; wind.value = time;
-  if (auto) { autoT -= dt; if (autoT <= 0) { const [f, t] = SHOW[autoI++ % SHOW.length]; f(); autoT = t; } }
+  if (auto) { if (!body.goal && !body.face) autoT -= dt; if (autoT <= 0) { const [f, t] = SHOW[autoI++ % SHOW.length]; f(); autoT = t; } }
   bodyStep(dt); marks();
 
   // 시선: 포인터가 움직이면 따라가고, 가만히 있으면 카메라 쪽을 보며 조금씩 옮긴다
@@ -329,13 +397,19 @@ function step(dt) {
   const act = body.act, busy = act && act !== "손 인사" ? body.actW : 0, going = Math.min(1, body.v) * 0.75, free = (1 - busy) * (1 - going);
   let gx = clamp(camYaw, -0.7, 0.7) * smoothstep(1.7 - Math.abs(camYaw), 0, 0.35) * free, gy = 0;
   if (follow) { gx += look.x * 0.55 * free; gy = (look.y - 0.15) * 0.3 * free; }
+  // 뒤에서 보고 있으면 가끔 어깨 너머로 돌아본다
+  if (Math.abs(camYaw) > 1.9 && !busy && body.v < 0.05 && !calm) { behind += dt; const k = env(behind % 7 - 2.2, 0.7, 2.6) * (behind % 7 > 2.2 ? 1 : 0); gx += Math.sign(camYaw) * 0.85 * k; } else behind = 0;
+  glance.t -= dt; glance.w = damp(glance.w, glance.t > 0 ? 1 : 0, 9, dt); gx = lerp(gx, glance.x, glance.w); gy = lerp(gy, glance.y, glance.w);
+  // 집을 물건, 가고 있는 자리를 본다
+  if (body.doing && (body.goal || body.face || body.reach)) { const cup = body.doing === "마시기", w = body.reach ? (body.act ? 0 : cup ? 1 : 0.5) : 0.7; if (body.doing !== "휴대폰 보기") V.copy(cup ? props.table.position : props.chair.position); else V.copy(man.position).add(side3.set(-0.2, 0, 0.35).applyAxisAngle(THREE.Object3D.DEFAULT_UP, body.yaw)); const a = ((Math.atan2(V.x - man.position.x, V.z - man.position.z) - body.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI; aimW = damp(aimW, w, 6, dt); if (Math.abs(a) < 2) aimX = damp(aimX, clamp(a, -0.7, 0.7), 6, dt); aimY = damp(aimY, body.reach ? -0.62 : -0.22, 6, dt); } else aimW = damp(aimW, 0, 6, dt);
+  gx = lerp(gx, aimX, aimW); gy = lerp(gy, aimY, aimW);
   let hx = gx * 0.55 + body.yawV * 0.22 * Math.min(1, body.v), hy = gy * 0.5, hz = 0, jaw = 0, ex = 0, ey = 0, shut = 0;
   if (!calm) { hx += Math.sin(time * 0.37) * 0.018 + Math.sin(time * 0.83) * 0.008; hy += Math.sin(time * 0.51) * 0.012; hz = Math.sin(time * 0.29) * 0.014; }
   if (act === "기지개") { const w = env(body.actT - 1.6, 0.9, 3.2) * (body.actT > 1.6 ? 1 : 0); jaw = 0.42 * env(body.actT - 1.9, 0.9, 2.6) * (body.actT > 1.9 ? 1 : 0); shut = w; }
   if (act === "휴대폰 보기") { ey = -0.17 * busy; ex = 0.02 * busy; }
   if (act === "마시기") { const k = env(body.actT - 1.5, 0.7, 2.9) * (body.actT > 1.5 ? 1 : 0); ey = -0.12 * k; shut = 0.35 * k; jaw = 0.10 * k; }
   if (act === "머리 넘기기") shut = 0.35 * env(body.actT, 1, 3);
-  jaw += 0.09 * smoothstep(body.v, 1.5, 2.4);
+  jaw += 0.09 * smoothstep(body.v, 1.5, 2.4) + life.tired * (0.05 + 0.03 * Math.sign(life.breath)) * (body.v < 1.5 ? 1 : 0);
   if (move) {
     moveT += dt; const T = LEN[move], w = env(moveT, 0.3, T);
     if (move === "끄덕이기") hy += w * (-0.05 - 0.15 * Math.sin(moveT * 7.4));
@@ -360,7 +434,7 @@ function step(dt) {
   let bl = 0;
   if (blink >= 0) { blink += dt; bl = blink < 0.07 ? blink / 0.07 : 1 - smoothstep(blink, 0.09, 0.24); if (blink > 0.24) { blink = -1; nextBlink = time + (Math.random() < 0.15 ? 0.12 : 1.8 + Math.random() * 3.6); } }
   bl = Math.max(bl, shut);
-  const f = FACES[face], kf = 1 - Math.exp(-dt * 9);
+  const f = FACES[(face === "기본" && life.feel) || face], kf = 1 - Math.exp(-dt * 9);
   for (const n of names) cur[n] += ((f[n] || 0) - cur[n]) * kf;
   const drop = Math.max(0, -eye.y) * 1.1;
   for (const o of morphs) for (const n of names) {
@@ -401,10 +475,12 @@ function resize() {
 }
 addEventListener("resize", resize); resize();
 
+const life = makeLife({ man, bones, body, calm });
 const props = makeProps({ scene, man, bones, BG, meta: () => M });
-let last = 0, slow = 0;
+let last = 0, slow = 0, greeted = false;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
+  if (!greeted && time > 1.6) { greeted = true; if (!calm && !body.walk && !body.act && !body.sit && !body.doing && !auto && !body.goal) startAct("손 인사"); } // 처음 열면 먼저 인사한다
   step(dt); controls.update(); renderer.render(scene, camera);
   // 느린 기기에서는 해상도를 낮춰 움직임을 지킨다
   slow = lerp(slow, dt, 0.05); if (time > 3 && slow > 0.03 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(Math.max(1, renderer.getPixelRatio() * 0.75)); resize(); slow = 0.016; }
@@ -421,4 +497,4 @@ try {
   if (!touch) grab("assets/strands_b.bin.gz").then((b) => mane.add(b, bones.head)).catch(() => {}); // 휴대폰은 앞 파일의 가닥만으로 그린다
 } catch (e) { console.error(e); fail("모델을 불러오지 못했습니다. 연결을 확인하고 새로고침해 주세요."); }
 
-window.__p = { mane, step, setFace, setMove, setAuto, setView, setWalk, startAct, startSit, body, man, props, cur, head, eye, bones, morphs, camera, controls, renderer, scene, look, pose };
+window.__p = { life, sitDown, drink, phone, goTo, touched, ray, mane, step, setFace, setMove, setAuto, setView, setWalk, startAct, startSit, body, man, props, cur, head, eye, bones, morphs, camera, controls, renderer, scene, look, pose };

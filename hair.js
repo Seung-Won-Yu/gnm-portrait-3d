@@ -26,11 +26,12 @@ function build({ n, k, P, D }) {
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("tang", new THREE.BufferAttribute(tan, 4)); g.setAttribute("tint", new THREE.BufferAttribute(col, 4, true)); g.setIndex(new THREE.BufferAttribute(ix, 1)); return g;
 }
 export function makeHair({ renderer, uniforms }) {
-  const u = { uT: uniforms.wind, uS: uniforms.sway, uW: { value: 1 }, uPx: { value: 0.001 }, uMin: { value: 1 }, uFar: { value: 0 }, uMid: { value: MID } }, K = "8.";
-  const head = `attribute vec4 tang, tint; uniform float uT, uW, uPx, uMin; uniform vec3 uS, uMid; varying vec3 vT, vHue, vOut; varying float vA, vAlong;\n`;
+  const u = { uT: uniforms.wind, uS: uniforms.sway, uAt: { value: new THREE.Vector3(0, 9, 0) }, uPush: { value: new THREE.Vector3() }, uW: { value: 1 }, uPx: { value: 0.001 }, uMin: { value: 1 }, uFar: { value: 0 }, uMid: { value: MID } }, K = "8.";
+  const head = `attribute vec4 tang, tint; uniform float uT, uW, uPx, uMin; uniform vec3 uS, uMid, uAt, uPush; varying vec3 vT, vHue, vOut; varying float vA, vAlong;\n`;
   const move = `#include <begin_vertex>
       float at_ = (abs(tang.w) - 1.) / (${K} - 1.), tip_ = at_ * at_;
-      transformed += tip_ * (uS + .0011 * vec3(sin(uT*1.7+position.y*38.+position.z*21.), .35*sin(uT*2.1+position.x*44.), sin(uT*1.3+position.x*29.)));`;
+      transformed += tip_ * (uS + .0011 * vec3(sin(uT*1.7+position.y*38.+position.z*21.), .35*sin(uT*2.1+position.x*44.), sin(uT*1.3+position.x*29.)));
+      { vec3 d_ = position - uAt; transformed += uPush * exp(-dot(d_, d_) * 420.) * at_ * (.6 + .4 * sin(position.x * 310. + position.z * 270.)); } // 손이나 커서가 스친 자리`;
   const widen = (px) => `#include <project_vertex>
       { vec3 t_ = normalize(mat3(modelViewMatrix) * tang.xyz), e_ = ${px ? "normalize(mvPosition.xyz)" : "vec3(0., 0., -1.)"}, s_ = cross(t_, e_); s_ /= max(length(s_), .02);
         float w_ = .00034 * uW * tint.a * 1.275 * mix(1., .28, smoothstep(.45, 1., at_)) * mix(.75, 1., smoothstep(0., .2, at_)), m_ = ${px ? "uPx * uMin * -mvPosition.z" : "0."}, f_ = max(w_, m_);
@@ -63,8 +64,12 @@ export function makeHair({ renderer, uniforms }) {
   depth.onBeforeCompile = (s) => { Object.assign(s.uniforms, u, { uW: { value: 4 } }); s.vertexShader = head.replace("varying vec3 vT, vHue, vOut; varying float vA, vAlong;", "") + s.vertexShader.replace("#include <begin_vertex>", move).replace("#include <project_vertex>", widen(false)); };
   const parts = [], ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), size = new THREE.Vector2();
   function attach(bone, o) { bone.add(o); o.position.copy(bone.userData.rest).negate(); o.frustumCulled = false; }
+  const rub = { x: new THREE.Vector3(), v: new THREE.Vector3(), a: new THREE.Vector3() };
   return {
     parts,
+    // 스친 자리(머리뼈 기준)와 미는 힘. 힘이 끊기면 출렁이며 돌아온다
+    rub(at, force) { u.uAt.value.lerp(at, rub.x.lengthSq() < 1e-6 ? 1 : 0.35); rub.v.addScaledVector(force, 1); },
+    step(dt) { rub.a.copy(rub.x).multiplyScalar(-130).addScaledVector(rub.v, -9); rub.v.addScaledVector(rub.a, dt).clampLength(0, 0.55); rub.x.addScaledVector(rub.v, dt).clampLength(0, 0.022); u.uPush.value.copy(rub.x); },
     add(buf, bone) {
       const d = unpack(buf), g = build(d), o = new THREE.Mesh(g, m); o.receiveShadow = true; attach(bone, o); parts.push({ o, n: d.n, per: (d.k - 1) * 6 });
       if (parts.length === 1) { const c = new THREE.BufferGeometry(); c.setIndex(g.index); for (const a of ["position", "tang", "tint"]) c.setAttribute(a, g.attributes[a]); c.setDrawRange(0, 2600 * (d.k - 1) * 6); const s = new THREE.Mesh(c, ghost); s.castShadow = true; s.customDepthMaterial = depth; attach(bone, s); }
