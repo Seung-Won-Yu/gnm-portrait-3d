@@ -44,7 +44,7 @@ scene.environment = studio(renderer); scene.environmentIntensity = 0.55;
 const post = makePost(renderer, { light: touch });
 
 /* ---------- 불러오기 ---------- */
-const files = {"assets/face.glb.gz": 1055426, "assets/body.glb": 1250948, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 280050};
+const files = {"assets/face.glb.gz": 1055426, "assets/body.glb": 1264092, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 280050};
 const got = {}, total = Object.values(files).reduce((a, b) => a + b);
 async function grab(url, left = 2) {
   try { return await take(url); } catch (e) { if (!left) throw e; got[url] = 0; await new Promise((k) => setTimeout(k, 500)); return grab(url, left - 1); } // 끊기면 두 번까지 다시 받는다
@@ -206,6 +206,11 @@ function dress(buf) {
     // 모양마다 위치 변화와 표면 방향 변화를 푼다 (앞 점과의 차이로 저장돼 있다)
     const open = (from, scale) => { const raw = new Int8Array(buf, at + from, c.k * N * 3); return Array.from({ length: c.k }, (_, j) => { const D = new Float32Array(N * 3), z = scale ? scale[j] : 1; for (let e = 0; e < 3; e++) { let s = 0; const o = (j * 3 + e) * N; for (let i = 0; i < N; i++) { s = ((s + raw[o + i] + 128) & 255) - 128; D[i * 3 + e] = s * z; } } return D; }); };
     const mp = open(c.at), mn = open(c.nat, c.ns);
+    // 모델 파일의 표면 방향이 옷 자료의 기준과 다른 점을 맞춘다
+    const [fa, fn] = c.fix, G = g.attributes.normal, F = new Float32Array(N * 3), id = new Uint8Array(buf, at + fa, fn * 2), nv = new Int8Array(buf, at + fa + fn * 2, fn * 3);
+    for (let i = 0; i < N; i++) for (let e = 0; e < 3; e++) F[i * 3 + e] = G.getComponent(i, e);
+    for (let q = 0; q < fn; q++) for (let e = 0; e < 3; e++) F[(id[q * 2] | (id[q * 2 + 1] << 8)) * 3 + e] = nv[q * 3 + e] / 127;
+    g.setAttribute("normal", new THREE.BufferAttribute(F, 3));
     g.morphAttributes = { position: mp.map((d) => new THREE.BufferAttribute(d, 3)), normal: mn.map((d) => new THREE.BufferAttribute(d, 3)) }; g.morphTargetsRelative = true; mesh.updateMorphTargets(); mesh.material.needsUpdate = true; wear.push([mesh, first, c.k]); first += c.k;
   }
 }
