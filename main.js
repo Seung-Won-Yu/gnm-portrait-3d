@@ -113,24 +113,44 @@ const wrapLight = (w, k) => `#include <lights_physical_pars_fragment>
         R.directDiffuse += (clamp((d + w) / (1. + w), 0., 1.) - clamp(d, 0., 1.)) * L.color * BRDF_Lambert(M.diffuseColor) * ${k}; }
       #undef RE_Direct
       #define RE_Direct RE_Direct_Wrap`;
+const armDown = { value: new THREE.Vector2(1, 1) }; // 왼팔·오른팔이 내려온 정도 (겨드랑이 그늘)
 function cloth(m, ch, u, v, k) {
   m.side = THREE.DoubleSide;
   m.onBeforeCompile = (s) => {
-    s.uniforms.uWeave = weave;
+    s.uniforms.uWeave = weave; s.uniforms.uArm = armDown;
     // 팔을 크게 들면 겨드랑이에서 뼈 행렬이 찌그러져 표면 방향이 뒤집힌다. 여인수 행렬로 바르게 돌린다
     s.vertexShader = s.vertexShader.replace("#include <skinnormal_vertex>", `vec3 n0_ = objectNormal;
       #include <skinnormal_vertex>
       mat3 k_ = mat3(skinMatrix); objectNormal = mat3(cross(k_[1], k_[2]), cross(k_[2], k_[0]), cross(k_[0], k_[1])) * n0_ * sign(determinant(k_));`);
     s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("#if defined( USE_NORMALMAP_TANGENTSPACE )", `{ vec3 g_ = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(normal - 2. * min(0., dot(g_, normal)) * g_); } // 뒤집힌 방향만 면에 비춰 되돌린다. 면 방향으로 갈아 끼우면 겨드랑이가 각져 보인다
       #if defined( USE_NORMALMAP_TANGENTSPACE )`));
-    s.fragmentShader = "uniform sampler2D uWeave;\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+    if (ch === "b") { // 셔츠: 그림 좌표는 어깨와 겨드랑이에서 뭉개지므로, 결은 옷의 원래 위치에서 앞·옆·위 가운데 면이 향한 쪽으로 입힌다
+      s.vertexShader = "varying vec3 vRest, vRestN;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vRest = position * 25.; vRestN = normal;");
+      s.fragmentShader = `uniform sampler2D uWeave; uniform vec2 uArm; varying vec3 vRest, vRestN;
+      ` + s.fragmentShader.replace("#include <map_fragment>", `
+      float near_ = 1. / (1. + pow(length(fwidth(vViewPosition)) * 5200., 3.)), bad_; // 멀면 결을 옅게
+      { vec2 a_ = dFdx(vMapUv) * 28., b_ = dFdy(vMapUv) * 28.; vec3 p_ = dFdx(vViewPosition), q_ = dFdy(vViewPosition); // 그림이 한쪽으로 눌리거나 밀도가 벗어난 정도
+        float E = dot(p_, p_), F = dot(p_, q_), G = dot(q_, q_), e = dot(a_, a_), f = dot(a_, b_), g = dot(b_, b_), d_ = E * G - F * F, m_ = e * g - f * f, n_ = sqrt(max(m_, 0.) / max(d_, 1e-30));
+        bad_ = 1. - (1. - smoothstep(1.6, 2.8, .5 * (G * e - 2. * F * f + E * g) / sqrt(max(d_ * m_, 1e-30)))) * smoothstep(120., 330., n_) * (1. - smoothstep(1000., 1700., n_)); }
+      diffuseColor *= mix(texture2D(map, vMapUv), textureLod(map, vMapUv, 5.), bad_); // 뭉개진 자리는 둘레 색으로
+      vec3 rx_ = dFdx(vRest), ry_ = dFdy(vRest), rn_ = abs(vRestN); bool side_ = rn_.x > max(rn_.y, rn_.z), top_ = rn_.y > rn_.z; // 방향을 섞으면 결이 겹쳐 물결무늬가 생기므로 하나만 고른다
+      vec2 kp_ = side_ ? vRest.zy : top_ ? vRest.xz : vRest.xy, kx_ = side_ ? rx_.zy : top_ ? rx_.xz : rx_.xy, ky_ = side_ ? ry_.zy : top_ ? ry_.xz : ry_.xy;
+      { vec3 o_ = vRest / 25.; float in_ = smoothstep(.024, .006, abs(abs(o_.x) - .184)) * smoothstep(.058, .022, abs(o_.z - .008)) * smoothstep(-.24, -.10, o_.y) * smoothstep(.10, .03, o_.y); // 팔과 몸통 사이 틈: 빛이 들지 않는 안쪽
+        diffuseColor.rgb *= 1. - .62 * in_ * (o_.x > 0. ? uArm.x : uArm.y); }
+      float knit_ = textureGrad(uWeave, kp_, kx_, ky_).b; diffuseColor.rgb *= 1. + (knit_ - .5) * ${k} * near_;`).replace("#include <normal_fragment_maps>", `vec3 ng_ = normal;
+      #include <normal_fragment_maps>
+      normal = normalize(mix(normal, ng_, bad_));
+      { float z_ = near_ * .0011, hx_ = (textureGrad(uWeave, kp_ + kx_, kx_, ky_).b - knit_) * z_, hy_ = (textureGrad(uWeave, kp_ + ky_, kx_, ky_).b - knit_) * z_; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
+        normal = normalize(abs(dt) * normal - sign(dt) * (hx_ * r1 + hy_ * r2)); } // 실의 올록볼록함`);
+    } else s.fragmentShader = "uniform sampler2D uWeave;\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
       float near_ = 1. / (1. + pow(max(length(fwidth(vMapUv)), length(fwidth(vViewPosition))) * 5200., 3.)); // 멀거나 늘어난 곳에서는 결을 옅게. 그림이 성긴 조각은 실제 거리로 정해 빗금이 남지 않게
       { vec2 a_ = dFdx(vMapUv) * vec2(${u}., ${v}.), b_ = dFdy(vMapUv) * vec2(${u}., ${v}.); vec3 p_ = dFdx(vViewPosition), q_ = dFdy(vViewPosition); // 결이 한쪽으로 눌린 정도(1 이면 고름). 심하면 지운다
         float E = dot(p_, p_), F = dot(p_, q_), G = dot(q_, q_), e = dot(a_, a_), f = dot(a_, b_), g = dot(b_, b_), d_ = E * G - F * F, m_ = e * g - f * f;
-        near_ *= 1. - smoothstep(1.6, 2.8, .5 * (G * e - 2. * F * f + E * g) / sqrt(max(d_ * m_, 1e-30)));${ch === "b" ? " float n_ = sqrt(max(m_, 0.) / max(d_, 1e-30)); near_ *= smoothstep(120., 330., n_) * (1. - smoothstep(1000., 1700., n_));" : ""} } // 너무 성기거나 촘촘한 자리도 지운다
+        near_ *= 1. - smoothstep(1.6, 2.8, .5 * (G * e - 2. * F * f + E * g) / sqrt(max(d_ * m_, 1e-30))); }
       diffuseColor.rgb *= 1. + (texture2D(uWeave, vMapUv * vec2(${u}., ${v}.), .7).${ch} - .5) * ${k} * near_;`).replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
       { vec2 w_ = vMapUv * vec2(${u}., ${v}.); float z_ = near_ * .0011, h_ = texture2D(uWeave, w_, .9).${ch}, hx_ = (texture2D(uWeave, w_ + dFdx(w_), .9).${ch} - h_) * z_, hy_ = (texture2D(uWeave, w_ + dFdy(w_), .9).${ch} - h_) * z_; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
-        normal = normalize(abs(dt) * normal - sign(dt) * (hx_ * r1 + hy_ * r2)); } // 실의 올록볼록함`)
+        normal = normalize(abs(dt) * normal - sign(dt) * (hx_ * r1 + hy_ * r2)); } // 실의 올록볼록함`);
+    s.fragmentShader = s.fragmentShader
       .replace("#include <lights_fragment_begin>", softShadow("vec3(1.)")).replace("#include <lights_physical_pars_fragment>", wrapLight(ch === "b" ? "vec3(.34, .32, .30)" : "vec3(.10)", ".9"));
   };
 }
@@ -529,6 +549,7 @@ function step(dt) {
     o.morphTargetInfluences[o.morphTargetDictionary[n]] = w;
     if (n === "blink_l") lidAmount.value.x = w * w; else if (n === "blink_r") lidAmount.value.y = w * w;
   }
+  ["left", "right"].forEach((n, i) => { const a = bones[`${n}_arm`].matrixWorld.elements, b = bones[`${n}_elbow`].matrixWorld.elements; armDown.value.setComponent(i, smoothstep((a[13] - b[13]) / Math.hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]), 0.6, 0.9)); });
   follower(dt);
 }
 
