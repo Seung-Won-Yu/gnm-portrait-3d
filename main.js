@@ -44,7 +44,7 @@ scene.environment = studio(renderer); scene.environmentIntensity = 0.55;
 const post = makePost(renderer, { light: touch });
 
 /* ---------- 불러오기 ---------- */
-const files = {"assets/face.glb.gz": 1055426, "assets/body.glb": 1356872, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 264699};
+const files = {"assets/face.glb.gz": 1055426, "assets/body.glb": 1250948, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 280050};
 const got = {}, total = Object.values(files).reduce((a, b) => a + b);
 async function grab(url, left = 2) {
   try { return await take(url); } catch (e) { if (!left) throw e; got[url] = 0; await new Promise((k) => setTimeout(k, 500)); return grab(url, left - 1); } // 끊기면 두 번까지 다시 받는다
@@ -286,15 +286,15 @@ function bodyStep(dt) {
   if (!body.sit && !body.act && !body.reach) {
     const kx = (keys.has("right") ? 1 : 0) - (keys.has("left") ? 1 : 0), kz = (keys.has("up") ? 1 : 0) - (keys.has("down") ? 1 : 0);
     if (kx || kz) {
-      camera.getWorldDirection(fwd); const a = Math.atan2(fwd.x, fwd.z); turnTo = a + Math.atan2(-kx, kz); run = keys.has("run"); want = run ? 2.47 : 1.2; if (body.walk || body.goal || body.face) calmDown();
+      camera.getWorldDirection(fwd); const a = Math.atan2(fwd.x, fwd.z); turnTo = a + Math.atan2(-kx, kz); run = keys.has("run"); want = run ? 2.62 : 1.28; if (body.walk || body.goal || body.face) calmDown();
     } else if (body.goal) {
       body.stuck = body.v > 0.3 && man.position.distanceTo(was3) < 0.12 * dt ? (body.stuck || 0) + dt : 0; was3.copy(man.position); if (body.stuck > 0.8 && body.route?.length) { body.goal = body.route.shift(); body.stuck = 0; }
       V.copy(body.goal).sub(man.position); const d = Math.hypot(V.x, V.z);
-      if (d < (body.route?.length ? 0.35 : body.doing ? 0.07 : 0.12)) { if (body.route?.length) body.goal = body.route.shift(); else { body.goal = null; if (body.doing) body.face = body.end; } } else { turnTo = Math.atan2(V.x, V.z); run = d > 4; want = Math.min(run ? 2.47 : 1.2, body.route?.length ? 1.1 : (body.doing ? 0.24 : 0.35) + d * 1.6); }
+      if (d < (body.route?.length ? 0.35 : body.doing ? 0.07 : 0.12)) { if (body.route?.length) body.goal = body.route.shift(); else { body.goal = null; if (body.doing) body.face = body.end; } } else { turnTo = Math.atan2(V.x, V.z); run = d > 4; want = Math.min(run ? 2.62 : 1.28, body.route?.length ? 1.1 : (body.doing ? 0.24 : 0.35) + d * 1.6); }
     } else if (body.face) { // 자리에 서서 몸을 돌리고, 다 돌면 할 일을 시작한다
       turnTo = body.face.yaw; face = true; man.position.x = damp(man.position.x, body.face.p.x, 4, dt); man.position.z = damp(man.position.z, body.face.p.z, 4, dt);
       if (Math.abs(Math.sin((turnTo - body.yaw) / 2)) < 0.012 && Math.abs(body.yawV) < 0.12 && body.v === 0 && Math.hypot(man.position.x - body.face.p.x, man.position.z - body.face.p.z) < 0.012) { body.yaw = turnTo; body.yawV = 0; body.face = null; const f = body.then; body.then = null; turnTo = null; const n = body.doing; f(); if (body.reach) body.doing = n; }
-    } else if (body.walk) { run = body.walk === "뛰기"; want = run ? 2.47 : 1.2; body.path += dt; const c = smoothstep(body.path, 1.2, 2.6); body.yawV = damp(body.yawV, c * (run ? 0.62 : 0.42), 3, dt); }
+    } else if (body.walk) { run = body.walk === "뛰기"; want = run ? 2.62 : 1.28; body.path += dt; const c = smoothstep(body.path, 1.2, 2.6); body.yawV = damp(body.yawV, c * (run ? 0.62 : 0.42), 3, dt); }
   }
   if (turnTo !== null) {
     let d = ((turnTo - body.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;

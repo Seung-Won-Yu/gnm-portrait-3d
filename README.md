@@ -36,6 +36,7 @@ python3 -m http.server 8000
 
 - 머리·몸 형태와 표정: [google/GNM](https://github.com/google/GNM) (Apache License 2.0). 형태를 맞추고 표정을 합치고 뼈대를 고쳐 썼습니다. 전문은 [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)에 있습니다.
 - 렌더링: [three.js](https://threejs.org) (MIT)
-- 옷, 신발, 소품, 동작: 직접 제작
+- 걷기와 뛰기: 카네기멜론대 동작 자료([CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu), 07_01·35_17)를 이 인물의 뼈대에 맞게 옮기고 고쳐 썼습니다. The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+- 옷, 신발, 소품, 나머지 동작: 직접 제작
 
 인물 모델과 그림의 재사용은 허락하지 않습니다.
