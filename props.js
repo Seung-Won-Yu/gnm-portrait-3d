@@ -36,7 +36,7 @@ export function makeProps({ scene, man, bones, BG, meta }) {
   ring.renderOrder = -1; scene.add(ring);
 
   // 의자
-  const chair = new THREE.Group(), wood = std(0x6d4a2f, 0.62), pad = std(0x3a3d42, 0.95); scene.add(chair);
+  const chair = new THREE.Group(), wood = new THREE.MeshPhysicalMaterial({ color: 0x6d4a2f, roughness: 0.72, specularIntensity: 0.22 }), pad = std(0x3a3d42, 0.95); scene.add(chair);
   const leg = (x, z, h, y, tx, tz) => { const o = mesh(new THREE.CylinderGeometry(0.016, 0.012, h, 14), wood, x, y, z, chair); o.rotation.set(tx, 0, tz); };
   for (const x of [-1, 1]) { leg(x * 0.19, 0.18, 0.43, 0.215, -0.06, x * 0.06); leg(x * 0.18, -0.19, 0.43, 0.215, 0.10, x * 0.05); leg(x * 0.18, -0.235, 0.46, 0.65, -0.13, 0); }
   mesh(new RoundedBoxGeometry(0.44, 0.026, 0.43, 4, 0.012), wood, 0, 0.421, 0, chair); mesh(new RoundedBoxGeometry(0.41, 0.032, 0.40, 5, 0.016), pad, 0, 0.443, 0, chair);
