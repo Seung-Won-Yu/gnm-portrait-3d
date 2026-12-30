@@ -1,0 +1,28 @@
+:root{--bg:#a9a9ab;--ink:#1b1b1d;--panel:#f1eee8;--line:#1b1b1d2e}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.5 "Apple SD Gothic Neo","Pretendard","Malgun Gothic","Noto Sans KR",sans-serif;-webkit-tap-highlight-color:transparent}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:0}
+#view:active{cursor:grabbing}
+header{position:fixed;top:max(24px,env(safe-area-inset-top));left:28px;pointer-events:none;max-width:17em}
+h1{font-size:20px;font-weight:700;letter-spacing:-.02em;line-height:1.3}
+header p{margin-top:4px;font-size:14px;word-break:keep-all}
+#ui{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:16px;padding:8px;background:var(--panel);border-radius:14px;max-width:calc(100vw - 24px)}
+#ui[hidden]{display:none}
+#ui div{display:flex;gap:2px}
+#ui div+div{padding-left:16px;border-left:1px solid var(--line)}
+button{font:inherit;font-weight:600;color:inherit;background:none;border:0;border-radius:8px;padding:0 13px;min-height:44px;white-space:nowrap;cursor:pointer;touch-action:manipulation;transition:background-color .15s}
+@media(hover:hover){button:hover{background:#1b1b1d14}}
+button:active{background:#1b1b1d26}
+button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#load{position:fixed;inset:0;display:grid;place-content:center;gap:10px;text-align:center;pointer-events:none;padding:24px;word-break:keep-all}
+#load i{display:block;width:180px;height:3px;background:#1b1b1d2e;justify-self:center}
+#load b{display:block;height:100%;width:100%;background:var(--ink);transform:scaleX(0);transform-origin:left}
+#load[hidden]{display:none}
+@media(max-height:620px){header p{display:none}}
+@media(max-width:820px){
+  header{left:18px;top:max(14px,env(safe-area-inset-top))}h1{font-size:17px}header p{font-size:13px}
+  #ui{flex-direction:column;gap:2px;padding:6px;width:calc(100vw - 20px);max-width:480px}
+  #ui div{display:grid;grid-template-columns:repeat(6,1fr)}#moves{grid-template-columns:repeat(5,1fr)!important}
+  #ui div+div{padding:2px 0 0;border:0;border-top:1px solid var(--line)}button{padding:0 2px;font-size:14px;letter-spacing:-.03em}
+}
