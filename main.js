@@ -540,7 +540,9 @@ function follower(dt) { // 카메라와 조명이 인물을 따라간다. 가까
   off.copy(camera.position).sub(controls.target); let d = off.length();
   if (dist.auto) { d = damp(d, dist.want, 5, dt); if (Math.abs(d - dist.want) < 0.01) dist.auto = false; } else dist.want = d;
   const far = smoothstep(d, 1.25, 3.4), h = pose[1] * far * 0.6;
-  aim.set(man.position.x, lerp(0.35 + pose[1], -0.33 + h, far), man.position.z);
+  document.body.classList.toggle("near", d < dist.full * 0.86);
+  const face = 0.35 + pose[1], half = d * Math.tan(camera.fov * Math.PI / 360), lift = dist.shift * lerp(0.45, 1, far) * 2 / innerHeight;
+  aim.set(man.position.x, Math.min(face, Math.max(lerp(face, -0.33 + h, far), face + 0.19 - half * (0.98 - 0.1 * (1 - far) - 0.1 * smoothstep(dist.full - d, 0, 0.8) - lift))), man.position.z); // 확대하는 중간에도 정수리가 화면 안에 남게
   const s = Math.sin(body.yaw), c = Math.cos(body.yaw), px = pose[0] * (1 - far), pz = 0.05 + pose[2] * (1 - far * 0.5); aim.x += px * c + pz * s; aim.z += -px * s + pz * c;
   off.setLength(d); controls.target.lerp(aim, 1 - Math.exp(-dt * 14)); camera.position.copy(controls.target).add(off);
   if (camera.position.y < M.floor + 0.12) camera.position.y = M.floor + 0.12;
