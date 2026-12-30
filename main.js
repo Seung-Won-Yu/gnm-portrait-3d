@@ -44,7 +44,7 @@ scene.environment = studio(renderer); scene.environmentIntensity = 0.55;
 const post = makePost(renderer, { light: touch });
 
 /* ---------- 불러오기 ---------- */
-const files = {"assets/face.glb.gz": 1055194, "assets/body.glb": 1391428, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 245139};
+const files = {"assets/face.glb.gz": 1055194, "assets/body.glb": 1398088, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 249032};
 const got = {}, total = Object.values(files).reduce((a, b) => a + b);
 async function grab(url, left = 2) {
   try { return await take(url); } catch (e) { if (!left) throw e; got[url] = 0; await new Promise((k) => setTimeout(k, 500)); return grab(url, left - 1); } // 끊기면 두 번까지 다시 받는다
@@ -231,6 +231,7 @@ function mix(a, b, w) {
 /* ---------- 몸: 걷기와 일상 동작 ---------- */
 const pose = make(), tmp = make();
 const body = { v: 0, want: 0, yaw: 0, yawV: 0, gait: 0, walk: null, goal: null, act: null, actT: 0, actW: 0, sit: 0, sitT: 0, sitW: 0, idle: 0, queue: null, path: 0, route: null, face: null, doing: "", reach: null, real: false, actIn: 9, hold: 0, step: 0, scroll: 0 };
+const bend = { p: new THREE.Vector3(), on: false, dt: 0 };
 const held = new Float32Array(3 + 54 * 4 + 34), grab3 = new THREE.Vector3(), grabQ = new THREE.Quaternion(), side3 = new THREE.Vector3();
 const ACT = { "손 인사": ["wave", "미소"], "기지개": ["stretch", "눈 감기"], "머리 넘기기": ["hair", null], "휴대폰 보기": ["phone", null], "마시기": ["drink", null] };
 const len = (c) => (M.clips[c].n - 1) / M.clips[c].fps;
@@ -299,9 +300,10 @@ function bodyStep(dt) {
     let d = ((turnTo - body.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
     body.yawV = damp(body.yawV, clamp(d * 4.5, -2.8, 2.8), 9, dt); if (Math.abs(d) > 1.2) want = Math.min(want, body.doing ? 0.45 : 0.7);
   } else if (!body.walk) body.yawV = damp(body.yawV, 0, 9, dt);
-  body.v += clamp(want - body.v, -3.6 * dt, 2.4 * dt); if (want === 0 && body.v < 0.02) body.v = 0;
+  body.v += clamp(want - body.v, -(body.v > 1.4 ? 3.4 : 2.3) * dt, 2.4 * dt); if (want === 0 && body.v < 0.02) body.v = 0;
   body.yaw += body.yawV * dt * Math.min(1, body.v * 2 + (turnTo !== null ? (face ? 0.85 : 0.35) : 0));
-  man.rotation.y = body.yaw; man.position.x += Math.sin(body.yaw) * body.v * dt; man.position.z += Math.cos(body.yaw) * body.v * dt; if (body.v > 0.05 && !(body.doing && !body.route?.length)) props.block(man.position);
+  man.rotation.y = body.yaw; man.position.x += Math.sin(body.yaw) * body.v * dt; man.position.z += Math.cos(body.yaw) * body.v * dt; if (body.v > 0.05 && !(body.doing && !body.route?.length)) { // 가구 옆에서 출발하면 한 번에 밀려나지 않고 걸으며 비켜난다
+    V.copy(man.position); props.block(V); V.sub(man.position); const o = V.length(), k = body.v * dt * 1.1 + 0.25 * dt; if (o > k) V.multiplyScalar(k / o); man.position.add(V); }
 
   // 바탕 동작: 서기 <-> 걷기 <-> 뛰기
   body.idle += dt; sample("stand", body.idle, pose);
@@ -312,7 +314,7 @@ function bodyStep(dt) {
     mix(pose, sample("walk", body.gait * Tw, tmp), w); if (r > 0) mix(pose, sample("run", body.gait * Tr, tmp), r);
   } else {
     // 제자리에서 돌 때는 발을 번갈아 뗀다
-    body.step = damp(body.step, face || turnTo !== null ? Math.min(0.42, Math.abs(body.yawV) * 0.5) : 0, 8, dt);
+    body.step = damp(body.step, face || turnTo !== null ? Math.min(0.16, Math.abs(body.yawV) * 0.2) : 0, 8, dt);
     if (body.step > 0.02) { body.gait = (body.gait + dt * 0.85) % 1; mix(pose, sample("walk", body.gait * cw.n / cw.fps, tmp), body.step); } else body.gait = 0.12;
   }
 
@@ -333,7 +335,7 @@ function bodyStep(dt) {
   if (!body.sit && !body.act && body.v < 0.05 && body.queue) { const q = body.queue; body.queue = null; q(); }
 
   if (body.hold > 0) { body.hold = Math.max(0, body.hold - dt * 3.2); mix(pose, held, smoothstep(body.hold, 0, 1)); }
-  const rw = reachStep(dt); if (rw > 0) { // 손을 뻗는 동안 손가락 모양도 미리 잡는다
+  const rw = reachStep(dt); if (!(rw > 0)) bend.on = false; if (rw > 0) { // 손을 뻗는 동안 손가락 모양도 미리 잡는다
     sample(ACT[body.reach.kind][0], body.reach.kind === "마시기" ? 1.5 : 0.9, tmp); for (let j = 0; j < NJ; j++) if (M.B[j].startsWith("right_hand_")) { const i = 3 + j * 4, k = body.reach.kind === "마시기" && !props.held ? rw * smoothstep(body.reach.done ? 0.6 - body.reach.t : body.reach.t, 0.45, 0.8) : rw * 0.6; let dot = 0; for (let c = 0; c < 4; c++) dot += pose[i + c] * tmp[i + c]; for (let c = 0; c < 4; c++) pose[i + c] = lerp(pose[i + c], dot < 0 ? -tmp[i + c] : tmp[i + c], k); }
   }
   for (let j = 0; j < NJ; j++) {
@@ -347,7 +349,7 @@ function bodyStep(dt) {
   if (rw > 0) {
     if (body.reach.kind === "마시기") { props.grip(grab3, grabQ); const u = 1 - smoothstep(rw, 0.45, 1); if (!body.act || body.actT > 2) { side3.set(0, 0, -0.27 * u).applyAxisAngle(THREE.Object3D.DEFAULT_UP, body.yaw); grab3.add(side3); grab3.y += 0.13 * u; } } // 탁자 위로 들었다가 내려놓는다
     else { side3.set(-0.088, 0.03, 0.045).applyAxisAngle(THREE.Object3D.DEFAULT_UP, body.yaw); bones.right_leg.getWorldPosition(grab3).add(side3); }
-    side3.set(-0.35, -0.5, -0.8).applyAxisAngle(THREE.Object3D.DEFAULT_UP, body.yaw); limb(bones.right_arm, bones.right_elbow, bones.right_hand, grab3, body.reach.kind === "마시기" ? smoothstep(rw, 0, 0.55) : rw, side3, body.reach.kind === "마시기" ? grabQ : null);
+    side3.set(-0.35, -0.5, -0.8).applyAxisAngle(THREE.Object3D.DEFAULT_UP, body.yaw); limb(bones.right_arm, bones.right_elbow, bones.right_hand, grab3, body.reach.kind === "마시기" ? smoothstep(rw, 0, 0.55) : rw, side3, body.reach.kind === "마시기" ? grabQ : null, 0.015, (bend.dt = dt, bend));
   }
   // 휴대폰을 엄지로 넘긴다
   if (body.act === "휴대폰 보기") { const c = (body.actT * 0.62) % 1, sw = smoothstep(c, 0.1, 0.24) * (1 - smoothstep(c, 0.24, 0.55)), b = bones.right_hand_thumb_2; body.scroll += dt * 1.1 * smoothstep(c, 0.12, 0.2) * (1 - smoothstep(c, 0.2, 0.75)); if (b) b.quaternion.multiply(Q.setFromEuler(E.set(-0.22 * sw * body.actW, 0, 0.10 * sw * body.actW))); }
@@ -431,7 +433,7 @@ addEventListener("keydown", (e) => { const k = KEY[e.code]; if (!k || e.metaKey 
 addEventListener("keyup", (e) => keys.delete(KEY[e.code])); addEventListener("blur", () => keys.clear());
 
 addEventListener("pointermove", (e) => {
-  if (e.pointerType === "touch" && e.target !== canvas) return;
+  if (e.target !== canvas) { look.t = -99; return; } // 단추 위에서는 단추가 아니라 보는 사람을 본다
   look.x = (e.clientX / innerWidth) * 2 - 1; look.y = 1 - (e.clientY / innerHeight) * 2; look.t = time;
 });
 let down = null; const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
