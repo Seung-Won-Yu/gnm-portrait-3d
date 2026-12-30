@@ -44,7 +44,7 @@ scene.environment = studio(renderer); scene.environmentIntensity = 0.55;
 const post = makePost(renderer, { light: touch });
 
 /* ---------- 불러오기 ---------- */
-const files = {"assets/face.glb.gz": 1055426, "assets/body.glb": 1252744, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 280050};
+const files = {"assets/face.glb.gz": 1055426, "assets/body.glb": 1251736, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 280050};
 const got = {}, total = Object.values(files).reduce((a, b) => a + b);
 async function grab(url, left = 2) {
   try { return await take(url); } catch (e) { if (!left) throw e; got[url] = 0; await new Promise((k) => setTimeout(k, 500)); return grab(url, left - 1); } // 끊기면 두 번까지 다시 받는다
@@ -121,10 +121,13 @@ function cloth(m, ch, u, v, k) {
     s.vertexShader = s.vertexShader.replace("#include <skinnormal_vertex>", `vec3 n0_ = objectNormal;
       #include <skinnormal_vertex>
       mat3 k_ = mat3(skinMatrix); objectNormal = mat3(cross(k_[1], k_[2]), cross(k_[2], k_[0]), cross(k_[0], k_[1])) * n0_ * sign(determinant(k_));`);
-    s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("#if defined( USE_NORMALMAP_TANGENTSPACE )", `{ vec3 g_ = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(mix(g_, normal, smoothstep(-.35, .1, dot(g_, normal)))); } // 실제 면과 너무 어긋난 방향은 면을 따른다
+    s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("#if defined( USE_NORMALMAP_TANGENTSPACE )", `{ vec3 g_ = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(normal - 2. * min(0., dot(g_, normal)) * g_); } // 뒤집힌 방향만 면에 비춰 되돌린다. 면 방향으로 갈아 끼우면 겨드랑이가 각져 보인다
       #if defined( USE_NORMALMAP_TANGENTSPACE )`));
     s.fragmentShader = "uniform sampler2D uWeave;\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
       float near_ = 1. / (1. + pow(max(length(fwidth(vMapUv)), length(fwidth(vViewPosition))) * 5200., 3.)); // 멀거나 늘어난 곳에서는 결을 옅게. 그림이 성긴 조각은 실제 거리로 정해 빗금이 남지 않게
+      { vec2 a_ = dFdx(vMapUv) * vec2(${u}., ${v}.), b_ = dFdy(vMapUv) * vec2(${u}., ${v}.); vec3 p_ = dFdx(vViewPosition), q_ = dFdy(vViewPosition); // 결이 한쪽으로 눌린 정도(1 이면 고름). 심하면 지운다
+        float E = dot(p_, p_), F = dot(p_, q_), G = dot(q_, q_), e = dot(a_, a_), f = dot(a_, b_), g = dot(b_, b_), d_ = E * G - F * F, m_ = e * g - f * f;
+        near_ *= 1. - smoothstep(1.6, 2.8, .5 * (G * e - 2. * F * f + E * g) / sqrt(max(d_ * m_, 1e-30)));${ch === "b" ? " float n_ = sqrt(max(m_, 0.) / max(d_, 1e-30)); near_ *= smoothstep(120., 330., n_) * (1. - smoothstep(1000., 1700., n_));" : ""} } // 너무 성기거나 촘촘한 자리도 지운다
       diffuseColor.rgb *= 1. + (texture2D(uWeave, vMapUv * vec2(${u}., ${v}.), .7).${ch} - .5) * ${k} * near_;`).replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
       { vec2 w_ = vMapUv * vec2(${u}., ${v}.); float z_ = near_ * .0011, h_ = texture2D(uWeave, w_, .9).${ch}, hx_ = (texture2D(uWeave, w_ + dFdx(w_), .9).${ch} - h_) * z_, hy_ = (texture2D(uWeave, w_ + dFdy(w_), .9).${ch} - h_) * z_; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
         normal = normalize(abs(dt) * normal - sign(dt) * (hx_ * r1 + hy_ * r2)); } // 실의 올록볼록함`)
@@ -474,6 +477,7 @@ function step(dt) {
   headAt.set(0, 0.4, 0).add(man.position); dir.copy(camera.position).sub(headAt);
   const camYaw = ((Math.atan2(dir.x, dir.z) - body.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI, follow = time - look.t < 4 && !auto;
   if (time > dart.next) { dart.x = (Math.random() - 0.5) * 0.16; dart.y = (Math.random() - 0.5) * 0.08; dart.next = time + 0.8 + Math.random() * 2.2; }
+  document.body.classList.toggle("reach", body.act === "기지개");
   const act = body.act, busy = act && act !== "손 인사" ? body.actW : 0, going = Math.min(1, body.v) * 0.75, free = (1 - busy) * (1 - going);
   let gx = clamp(camYaw, -0.7, 0.7) * smoothstep(1.7 - Math.abs(camYaw), 0, 0.35) * free, gy = 0;
   if (follow) { gx += look.x * 0.55 * free; gy = (look.y - 0.15) * 0.3 * free; }
