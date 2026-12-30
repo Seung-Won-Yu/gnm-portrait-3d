@@ -42,7 +42,10 @@ scene.add(new THREE.HemisphereLight(new THREE.Color(0.92, 0.95, 1), new THREE.Co
 /* ---------- 불러오기 ---------- */
 const files = {"assets/face.glb.gz": 1054400, "assets/body.glb": 1342028, "assets/hair.glb": 980180, "assets/motion.bin.gz": 245139};
 const got = {}, total = Object.values(files).reduce((a, b) => a + b);
-async function grab(url) {
+async function grab(url, left = 2) {
+  try { return await take(url); } catch (e) { if (!left) throw e; got[url] = 0; await new Promise((k) => setTimeout(k, 500)); return grab(url, left - 1); } // 끊기면 두 번까지 다시 받는다
+}
+async function take(url) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url} ${r.status}`);
   const rd = r.body.getReader(), parts = [];
@@ -441,7 +444,7 @@ try {
   setView("전신"); dist.auto = false; camera.position.set(-0.9, 0.05, dist.full); controls.target.set(0, -0.33, 0.05); step(0.016); controls.update();
   await Promise.race([renderer.compileAsync(scene, camera), new Promise((k) => setTimeout(k, 6000))]); // 준비가 끝났다는 신호가 안 와도 6초 뒤에는 연다
   load.hidden = true; $("ui").hidden = false; resize(); camera.position.sub(controls.target).setLength(dist.full).add(controls.target); if (touch) hint.textContent = "끌면 돌아가고, 바닥을 누르면 그리로 걸어갑니다.";
-  renderer.setAnimationLoop(frame); document.documentElement.dataset.ready = "1";
+  renderer.setAnimationLoop(frame); document.documentElement.dataset.ready = "1"; try { sessionStorage.removeItem("retry"); } catch {}
   grab("assets/cloth.bin.gz").then(dress).catch((e) => console.warn("옷 움직임 없이 보여 줍니다", e)).finally(() => { document.documentElement.dataset.cloth = "1"; });
   for (const u of ["assets/hair_thin.glb", ...(touch ? [] : ["assets/hair_more.glb"])]) parse(u).then((x) => { add(x); const o = comb(strands.pop()); o.castShadow = false; o.visible = false; fine.push(o); }).catch(() => {});
 } catch (e) { console.error(e); fail("모델을 불러오지 못했습니다. 연결을 확인하고 새로고침해 주세요."); }
