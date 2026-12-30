@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>움직이는 3D 인물</title>
-<meta name="description" content="눈을 깜빡이고, 시선을 따라오고, 표정을 바꾸는 3D 인물. 브라우저에서 바로 돌려 볼 수 있습니다.">
+<title>걷고 움직이는 3D 인물</title>
+<meta name="description" content="걷고, 앉고, 손을 흔들고, 시선을 따라오는 3D 인물. 브라우저에서 바로 돌려 볼 수 있습니다.">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#a9a9ab">
 <link rel="icon" href="data:,">
@@ -12,13 +12,16 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script>
 </head>
 <body>
-<canvas id="view" tabindex="0" aria-label="3D 인물. 끌면 돌아가고, 포인터를 움직이면 시선이 따라옵니다."></canvas>
+<canvas id="view" tabindex="0" aria-label="3D 인물. 끌면 돌아가고, 바닥을 누르거나 방향키를 누르면 걸어갑니다."></canvas>
 <div id="load" role="status"><span id="loadText">불러오는 중</span><i><b id="bar"></b></i></div>
-<header><h1>움직이는 3D 인물</h1><p id="hint">끌어서 돌리기, 휠로 확대. 시선은 포인터를 따라갑니다.</p></header>
+<header><h1>걷고 움직이는 3D 인물</h1><p id="hint">끌어서 돌리기, 휠로 확대. 바닥을 누르거나 방향키로 걷기, Shift로 뛰기.</p></header>
 <nav id="ui" aria-label="조작" hidden>
-  <div role="group" aria-label="표정" id="faces"></div>
-  <div role="group" aria-label="움직임" id="moves"></div>
+  <div class="bar"><div role="group" aria-label="조작 종류" id="tabs"></div><div role="group" aria-label="화면" id="views"></div></div>
+  <div role="group" aria-label="일상 동작" id="daily" class="row"></div>
+  <div role="group" aria-label="표정" id="faces" class="row" hidden></div>
+  <div role="group" aria-label="고개" id="heads" class="row" hidden></div>
 </nav>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js">
 <script type="module" src="main.js"></script>
 <noscript>이 페이지는 JavaScript가 필요합니다.</noscript>
 </body>

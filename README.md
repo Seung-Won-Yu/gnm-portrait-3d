@@ -1,11 +1,13 @@
-# 움직이는 3D 인물
+# 걷고 움직이는 3D 인물
 
-브라우저에서 바로 돌려 보는 3D 상반신입니다. 눈을 깜빡이고 숨을 쉬며, 시선과 고개가 포인터를 따라옵니다.
+브라우저에서 바로 돌려 보는 전신 3D 인물입니다. 걷고, 뛰고, 앉고, 일상 동작을 하며 시선과 고개가 포인터를 따라옵니다.
 
 **[▶ 열어 보기](https://seung-won-yu.github.io/gnm-portrait-3d/)**
 
+- 일상: 걷기, 뛰기, 앉기, 손 인사, 기지개, 머리 넘기기, 휴대폰 보기, 마시기, 자동
 - 표정: 기본, 미소, 놀람, 찡그림, 입 내밀기, 눈 감기
-- 움직임: 끄덕이기, 가로젓기, 둘러보기, 말하기, 자동
+- 고개: 끄덕이기, 가로젓기, 둘러보기, 말하기
+- 바닥을 누르면 그리로 걸어가고, 방향키나 WASD로 걷습니다. Shift를 누르면 뜁니다.
 - 끌면 돌아가고, 휠이나 두 손가락으로 확대합니다.
 
 ## 로컬 실행
@@ -20,14 +22,19 @@ python3 -m http.server 8000
 
 | 파일 | 내용 |
 |---|---|
-| `main.js` | 조명, 재질, 표정과 움직임 |
-| `assets/face.glb.gz` | 얼굴과 표정 10개 |
-| `assets/body.glb` | 셔츠와 기본 머리카락 |
-| `assets/hair_more.glb` | PC에서만 더 받는 머리카락 |
+| `main.js` | 조명, 재질, 동작 섞기, 표정, 조작 |
+| `props.js` | 바닥, 그림자, 의자, 휴대폰, 컵 |
+| `assets/face.glb.gz` | 얼굴, 표정 10개, 뼈대 54개 |
+| `assets/body.glb` | 셔츠, 청바지, 신발, 손 |
+| `assets/hair.glb` | 기본 머리카락 |
+| `assets/hair_thin.glb`, `assets/hair_more.glb` | 화면이 열린 뒤 받는 가는 머리카락 (뒤엣것은 PC만) |
+| `assets/motion.bin.gz` | 동작 11개 (초당 30장) |
+| `assets/weave.webp` | 가까이서 보이는 실 결 |
 
 ## 출처
 
-- 머리 형태와 표정: [google/GNM](https://github.com/google/GNM) (Apache License 2.0). 형태를 맞추고 표정을 합치고 뼈대를 더해 고쳐 썼습니다. 전문은 [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)에 있습니다.
+- 머리·몸 형태와 표정: [google/GNM](https://github.com/google/GNM) (Apache License 2.0). 형태를 맞추고 표정을 합치고 뼈대를 고쳐 썼습니다. 전문은 [LICENSES/Apache-2.0.txt](LICENSES/Apache-2.0.txt)에 있습니다.
 - 렌더링: [three.js](https://threejs.org) (MIT)
+- 옷, 신발, 소품, 동작: 직접 제작
 
 인물 모델과 그림의 재사용은 허락하지 않습니다.

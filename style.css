@@ -6,10 +6,10 @@ html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font
 header{position:fixed;top:max(24px,env(safe-area-inset-top));left:28px;pointer-events:none;max-width:17em}
 h1{font-size:20px;font-weight:700;letter-spacing:-.02em;line-height:1.3}
 header p{margin-top:4px;font-size:14px;word-break:keep-all}
-#ui{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:16px;padding:8px;background:var(--panel);border-radius:14px;max-width:calc(100vw - 24px)}
-#ui[hidden]{display:none}
-#ui div{display:flex;gap:2px}
-#ui div+div{padding-left:16px;border-left:1px solid var(--line)}
+#ui{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);display:grid;gap:4px;padding:8px;background:var(--panel);border-radius:14px;max-width:calc(100vw - 24px)}
+[hidden]{display:none!important}
+.bar{display:flex;justify-content:space-between;gap:16px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.bar div,.row{display:flex;gap:2px}.row{justify-content:center;min-width:660px}
 button{font:inherit;font-weight:600;color:inherit;background:none;border:0;border-radius:8px;padding:0 13px;min-height:44px;white-space:nowrap;cursor:pointer;touch-action:manipulation;transition:background-color .15s}
 @media(hover:hover){button:hover{background:#1b1b1d14}}
 button:active{background:#1b1b1d26}
@@ -22,7 +22,7 @@ button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
 @media(max-height:620px){header p{display:none}}
 @media(max-width:820px){
   header{left:18px;top:max(14px,env(safe-area-inset-top))}h1{font-size:17px}header p{font-size:13px}
-  #ui{flex-direction:column;gap:2px;padding:6px;width:calc(100vw - 20px);max-width:480px}
-  #ui div{display:grid;grid-template-columns:repeat(6,1fr)}#moves{grid-template-columns:repeat(5,1fr)!important}
-  #ui div+div{padding:2px 0 0;border:0;border-top:1px solid var(--line)}button{padding:0 2px;font-size:14px;letter-spacing:-.03em}
+  #ui{padding:6px;width:calc(100vw - 20px);max-width:480px}.row{display:grid;grid-template-columns:repeat(5,1fr);min-width:0}#faces{grid-template-columns:repeat(3,1fr)}#heads{grid-template-columns:repeat(4,1fr)}
+  button{padding:0 2px;font-size:14px;letter-spacing:-.03em}.bar button{padding:0 10px}
 }
+@media(max-height:480px) and (min-width:560px){#ui{max-width:none;width:auto;grid-template-columns:auto auto;align-items:center;padding:4px}.bar{border:0;padding:0;gap:4px}.row{display:flex;gap:0}button{padding:0 6px;font-size:12.5px;letter-spacing:-.05em}.bar button{padding:0 6px}}
