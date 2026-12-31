@@ -5,6 +5,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { makeProps } from "./props.js";
 import { makeHair } from "./hair.js";
 import { makeLife, limb } from "./life.js";
+import { makeSwing } from "./swing.js";
 import { studio, makePost, checkShadow } from "./post.js";
 
 const $ = (id) => document.getElementById(id);
@@ -44,7 +45,7 @@ scene.environment = studio(renderer); scene.environmentIntensity = 0.55;
 const post = makePost(renderer, { light: touch });
 
 /* ---------- 불러오기 ---------- */
-const files = {"assets/face.glb.gz": 1055426, "assets/body.glb": 1237336, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 280050};
+const files = {"assets/face.glb.gz": 1055426, "assets/body.glb": 1216760, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 280050};
 const got = {}, total = Object.values(files).reduce((a, b) => a + b);
 async function grab(url, left = 2) {
   try { return await take(url); } catch (e) { if (!left) throw e; got[url] = 0; await new Promise((k) => setTimeout(k, 500)); return grab(url, left - 1); } // 끊기면 두 번까지 다시 받는다
@@ -65,7 +66,7 @@ async function take(url) {
 }
 const draco = new DRACOLoader().setDecoderPath("https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/libs/draco/gltf/").preload();
 const loader = new GLTFLoader().setDRACOLoader(draco);
-const bones = {}, morphs = [], wind = { value: 0 }, sway = { value: new THREE.Vector3() }, weave = { value: null }, pores = { value: null };
+const bones = {}, morphs = [], wind = { value: 0 }, sway = { value: new THREE.Vector3() }, weave = { value: null }, crinkle = { value: null }, pores = { value: null };
 const mane = makeHair({ renderer, uniforms: { wind, sway } });
 
 function add(gltf) {
@@ -115,9 +116,9 @@ const wrapLight = (w, k) => `#include <lights_physical_pars_fragment>
       #define RE_Direct RE_Direct_Wrap`;
 const armDown = { value: new THREE.Vector2(1, 1) }; // 왼팔·오른팔이 내려온 정도 (겨드랑이 그늘)
 function cloth(m, ch, u, v, k) {
-  m.side = THREE.DoubleSide;
+  m.side = THREE.DoubleSide; m.customProgramCacheKey = () => "옷감" + ch; // 셔츠와 바지의 모양 개수가 같으면 한 재질로 묶여 버리므로 이름을 따로 준다
   m.onBeforeCompile = (s) => {
-    s.uniforms.uWeave = weave; s.uniforms.uArm = armDown;
+    s.uniforms.uWeave = weave; s.uniforms.uArm = armDown; s.uniforms.uCrinkle = crinkle;
     // 팔을 크게 들면 겨드랑이에서 뼈 행렬이 찌그러져 표면 방향이 뒤집힌다. 여인수 행렬로 바르게 돌린다
     s.vertexShader = s.vertexShader.replace("#include <skinnormal_vertex>", `vec3 n0_ = objectNormal;
       #include <skinnormal_vertex>
@@ -126,7 +127,7 @@ function cloth(m, ch, u, v, k) {
       #if defined( USE_NORMALMAP_TANGENTSPACE )`));
     if (ch === "b") { // 셔츠: 그림 좌표는 어깨와 겨드랑이에서 뭉개지므로, 결은 옷의 원래 위치에서 앞·옆·위 가운데 면이 향한 쪽으로 입힌다
       s.vertexShader = "varying vec3 vRest, vRestN;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vRest = position * 25.; vRestN = normal;");
-      s.fragmentShader = `uniform sampler2D uWeave; uniform vec2 uArm; varying vec3 vRest, vRestN;
+      s.fragmentShader = `uniform sampler2D uWeave, uCrinkle; uniform vec2 uArm; varying vec3 vRest, vRestN;
       ` + s.fragmentShader.replace("#include <map_fragment>", `
       float near_ = 1. / (1. + pow(length(fwidth(vViewPosition)) * 5200., 3.)), bad_, pit_; // 멀면 결을 옅게
       { vec2 a_ = dFdx(vMapUv) * 28., b_ = dFdy(vMapUv) * 28.; vec3 p_ = dFdx(vViewPosition), q_ = dFdy(vViewPosition); // 그림이 한쪽으로 눌리거나 밀도가 벗어난 정도
@@ -135,22 +136,29 @@ function cloth(m, ch, u, v, k) {
       diffuseColor *= mix(texture2D(map, vMapUv), textureLod(map, vMapUv, 5.), bad_); // 뭉개진 자리는 둘레 색으로
       vec3 rx_ = dFdx(vRest), ry_ = dFdy(vRest), rn_ = abs(vRestN); bool side_ = rn_.x > max(rn_.y, rn_.z), top_ = rn_.y > rn_.z; // 방향을 섞으면 결이 겹쳐 물결무늬가 생기므로 하나만 고른다
       vec2 kp_ = side_ ? vRest.zy : top_ ? vRest.xz : vRest.xy, kx_ = side_ ? rx_.zy : top_ ? rx_.xz : rx_.xy, ky_ = side_ ? ry_.zy : top_ ? ry_.xz : ry_.xy;
-      { vec3 o_ = vRest / 25.; float in_ = smoothstep(.032, .010, abs(abs(o_.x) - .164 + .1 * o_.y)) * smoothstep(.046, .022, abs(o_.z)) * smoothstep(-.24, -.10, o_.y) * smoothstep(.13, .06, o_.y); // 팔과 몸통 사이 틈: 빛이 들지 않는 안쪽
+      { vec3 o_ = vRest / 25.; float in_ = smoothstep(.35, .75, abs(vRestN.x)) * smoothstep(.032, .010, abs(abs(o_.x) - .164 + .1 * o_.y)) * smoothstep(.046, .022, abs(o_.z)) * smoothstep(-.24, -.10, o_.y) * smoothstep(.13, .06, o_.y); // 팔과 몸통 사이 틈: 빛이 들지 않는 안쪽
         diffuseColor.rgb *= 1. - vec3(.68, .73, .78) * (pit_ = in_ * (o_.x > 0. ? uArm.x : uArm.y)); }
-      float knit_ = textureGrad(uWeave, kp_, kx_ * 1.7, ky_ * 1.7).b; diffuseColor.rgb *= 1. + (knit_ - .5) * ${k} * near_;`).replace("#include <normal_fragment_maps>", `vec3 ng_ = normal;
+      float knit_ = textureGrad(uWeave, kp_, kx_ * 1.7, ky_ * 1.7).r; diffuseColor.rgb *= 1. + (knit_ - .5) * ${k} * near_;
+      // 리넨의 세로 잔구김: 앞과 옆 그림을 부드럽게 섞는다
+      vec2 cw_ = pow(rn_.zx + .001, vec2(5.)); cw_ /= cw_.x + cw_.y; vec3 c1_ = texture2D(uCrinkle, vRest.xy * .154).rgb - .5, c2_ = texture2D(uCrinkle, vRest.zy * .154 + .37).rgb - .5; float still_ = 1. - pit_;
+      float crk_ = c1_.r * cw_.x + c2_.r * cw_.y; diffuseColor.rgb *= 1. + crk_ * vec3(.19, .21, .24) * still_; // 골은 조금 어둡고 누렇다`).replace("#include <normal_fragment_maps>", `vec3 ng_ = normal;
       #include <normal_fragment_maps>
       normal = normalize(mix(mix(normal, ng_, bad_), normalize(vViewPosition), .9 * smoothstep(.1, .7, pit_))); // 그늘진 틈에서는 성긴 면의 경계가 보이지 않게 방향을 하나로 모은다
-      { float z_ = near_ * .0011, hx_ = (textureGrad(uWeave, kp_ + kx_, kx_ * 1.7, ky_ * 1.7).b - knit_) * z_, hy_ = (textureGrad(uWeave, kp_ + ky_, kx_ * 1.7, ky_ * 1.7).b - knit_) * z_; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
+      { vec2 g1_ = c1_.gb * cw_.x, g2_ = c2_.gb * cw_.y; float z_ = .0062 * still_, hx_ = (g1_.x * rx_.x + g1_.y * rx_.y + g2_.x * rx_.z + g2_.y * rx_.y) * z_, hy_ = (g1_.x * ry_.x + g1_.y * ry_.y + g2_.x * ry_.z + g2_.y * ry_.y) * z_; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
+        normal = normalize(abs(dt) * normal - sign(dt) * (hx_ * r1 + hy_ * r2)); }
+      { float z_ = near_ * .0008, hx_ = (textureGrad(uWeave, kp_ + kx_, kx_ * 1.7, ky_ * 1.7).r - knit_) * z_, hy_ = (textureGrad(uWeave, kp_ + ky_, kx_ * 1.7, ky_ * 1.7).r - knit_) * z_; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
         normal = normalize(abs(dt) * normal - sign(dt) * (hx_ * r1 + hy_ * r2)); } // 실의 올록볼록함`);
     } else s.fragmentShader = "uniform sampler2D uWeave;\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
       float near_ = 1. / (1. + pow(max(length(fwidth(vMapUv)), length(fwidth(vViewPosition))) * 5200., 3.)); // 멀거나 늘어난 곳에서는 결을 옅게. 그림이 성긴 조각은 실제 거리로 정해 빗금이 남지 않게
       { vec2 a_ = dFdx(vMapUv) * vec2(${u}., ${v}.), b_ = dFdy(vMapUv) * vec2(${u}., ${v}.); vec3 p_ = dFdx(vViewPosition), q_ = dFdy(vViewPosition); // 결이 한쪽으로 눌린 정도(1 이면 고름). 심하면 지운다
         float E = dot(p_, p_), F = dot(p_, q_), G = dot(q_, q_), e = dot(a_, a_), f = dot(a_, b_), g = dot(b_, b_), d_ = E * G - F * F, m_ = e * g - f * f;
         near_ *= 1. - smoothstep(1.6, 2.8, .5 * (G * e - 2. * F * f + E * g) / sqrt(max(d_ * m_, 1e-30))); }
-      diffuseColor.rgb *= 1. + (texture2D(uWeave, vMapUv * vec2(${u}., ${v}.), .7).${ch} - .5) * ${k} * near_;`).replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+      diffuseColor.rgb *= 1. + (texture2D(uWeave, vMapUv * vec2(${u}., ${v}.), .7).${ch} - .5) * ${k} * near_;
+      { float s_ = texture2D(uWeave, vMapUv * vec2(9., 5.)).b - .5, t_ = texture2D(uWeave, vMapUv * vec2(3.7, 1.9) + .31).b - .5, l_ = dot(diffuseColor.rgb, vec3(.3, .5, .2)); diffuseColor.rgb = diffuseColor.rgb * (1. + s_ * .34 + t_ * .18) + vec3(.030, .036, .042) * max(0., s_ * 1.1 + (texture2D(uWeave, vMapUv * vec2(${u}., ${v}.)).${ch} - .5)) * smoothstep(.0, .06, l_); }`).replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
       { vec2 w_ = vMapUv * vec2(${u}., ${v}.); float z_ = near_ * .0011, h_ = texture2D(uWeave, w_, .9).${ch}, hx_ = (texture2D(uWeave, w_ + dFdx(w_), .9).${ch} - h_) * z_, hy_ = (texture2D(uWeave, w_ + dFdy(w_), .9).${ch} - h_) * z_; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
         normal = normalize(abs(dt) * normal - sign(dt) * (hx_ * r1 + hy_ * r2)); } // 실의 올록볼록함`);
     s.fragmentShader = s.fragmentShader
+      .replace("#include <opaque_fragment>", `{ float e_ = pow(1. - saturate(abs(dot(normal, normalize(vViewPosition)))), 3.); outgoingLight += (reflectedLight.directDiffuse * .5 + reflectedLight.indirectDiffuse * .4) * e_ * ${ch === "b" ? "vec3(.55, .52, .46)" : "vec3(.75, .85, 1.)"}; }\n#include <opaque_fragment>`)
       .replace("#include <lights_fragment_begin>", softShadow("vec3(1.)")).replace("#include <lights_physical_pars_fragment>", wrapLight(ch === "b" ? "vec3(.34, .32, .30)" : "vec3(.10)", ".9"));
   };
 }
@@ -220,7 +228,7 @@ function readMotion(buf) {
 const NJ = 54, W = 3 + NJ * 4;
 const CK = 34, make = () => new Float32Array(W + CK); // 뒤 34칸은 옷 모양(셔츠 20, 바지 14)
 // 미리 계산해 둔 옷의 접힘과 당김을 동작에 맞춰 섞는다
-const wear = [];
+const wear = [], swing = makeSwing(calm);
 function dress(buf) {
   const n = new DataView(buf).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), at = 4 + n; let first = W;
   for (const [k, mat] of [["shirt", "셔츠 천"], ["pants", "청바지"]]) {
@@ -234,6 +242,7 @@ function dress(buf) {
     for (let i = 0; i < N; i++) for (let e = 0; e < 3; e++) F[i * 3 + e] = G.getComponent(i, e);
     for (let q = 0; q < fn; q++) for (let e = 0; e < 3; e++) F[(id[q * 2] | (id[q * 2 + 1] << 8)) * 3 + e] = nv[q * 3 + e] / 127;
     g.setAttribute("normal", new THREE.BufferAttribute(F, 3));
+    swing.add(k, mesh, mp, mn);
     g.morphAttributes = { position: mp.map((d) => new THREE.BufferAttribute(d, 3)), normal: mn.map((d) => new THREE.BufferAttribute(d, 3)) }; g.morphTargetsRelative = true; mesh.updateMorphTargets(); mesh.material.needsUpdate = true; wear.push([mesh, first, c.k]); first += c.k;
   }
 }
@@ -387,6 +396,7 @@ function bodyStep(dt) {
 
   const worn = 1 - 0.8 * (rw > 0 ? (body.reach.kind === "마시기" ? smoothstep(rw, 0, 0.55) : rw) : 0); // 손이 물건을 따라가는 동안은 계산해 둔 주름과 팔 모양이 달라 옅게 쓴다
   for (const [mesh, at, n] of wear) for (let i = 0; i < n; i++) mesh.morphTargetInfluences[i] = pose[at + i] * worn;
+  swing.step(dt);
 
   props.update(body, dt);
 }
@@ -594,8 +604,8 @@ function frame(now) {
 }
 const parse = async (u) => loader.parseAsync(await grab(u), "");
 try {
-  const [m, hairs, tex, por, ...g] = await Promise.all([grab("assets/motion.bin.gz"), grab("assets/strands_a.bin.gz"), new THREE.TextureLoader().loadAsync("assets/weave.webp"), new THREE.TextureLoader().loadAsync("assets/pores.webp"), ...Object.keys(files).filter((u) => u.includes(".glb")).map(parse)]);
-  readMotion(m); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8; weave.value = tex; por.wrapS = por.wrapT = THREE.RepeatWrapping; por.anisotropy = 8; pores.value = por; g.forEach(add); mane.add(hairs, bones.head); props.ready();
+  const [m, hairs, tex, por, cri, ...g] = await Promise.all([grab("assets/motion.bin.gz"), grab("assets/strands_a.bin.gz"), new THREE.TextureLoader().loadAsync("assets/weave.webp"), new THREE.TextureLoader().loadAsync("assets/pores.webp"), new THREE.TextureLoader().loadAsync("assets/crinkle.webp"), ...Object.keys(files).filter((u) => u.includes(".glb")).map(parse)]);
+  readMotion(m); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8; weave.value = tex; por.wrapS = por.wrapT = THREE.RepeatWrapping; por.anisotropy = 8; pores.value = por; cri.wrapS = cri.wrapT = THREE.RepeatWrapping; cri.anisotropy = 8; crinkle.value = cri; g.forEach(add); mane.add(hairs, bones.head); props.ready();
   setView("전신"); dist.auto = false; camera.position.set(-0.9, 0.05, dist.full); controls.target.set(0, -0.33, 0.05); step(0.016); controls.update();
   await Promise.race([renderer.compileAsync(scene, camera), new Promise((k) => setTimeout(k, 6000))]); // 준비가 끝났다는 신호가 안 와도 6초 뒤에는 연다
   load.hidden = true; $("ui").hidden = false; resize(); camera.position.sub(controls.target).setLength(dist.full).add(controls.target);
