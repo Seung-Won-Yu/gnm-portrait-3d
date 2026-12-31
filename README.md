@@ -30,7 +30,7 @@ python3 -m http.server 8000
 | `props.js` | 바닥, 그림자, 의자, 휴대폰, 컵 |
 | `assets/face.glb.gz` | 얼굴, 표정 10개, 뼈대 54개 |
 | `assets/body.glb` | 셔츠, 청바지, 신발, 손 |
-| `assets/strands_a.bin.gz`, `assets/strands_b.bin.gz` | 머리카락 가닥 (뒤엣것은 화면이 열린 뒤 받음) |
+| `assets/strands_a.bin.gz`, `assets/strands_b.bin.gz` | 머리카락 가닥 (뒤엣것은 PC에서만, 화면이 열린 뒤 받음) |
 | `assets/motion.bin.gz` | 동작 11개 (초당 30장) |
 | `assets/cloth.bin.gz` | 동작마다 계산한 셔츠·바지 주름 (화면이 열린 뒤 받음) |
 | `assets/weave.webp`, `assets/crinkle.webp`, `assets/pores.webp` | 가까이서 보이는 실 결, 리넨 잔구김, 살결 |
