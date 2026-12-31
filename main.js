@@ -45,7 +45,7 @@ scene.environment = studio(renderer); scene.environmentIntensity = 0.55;
 const post = makePost(renderer, { light: touch });
 
 /* ---------- 불러오기 ---------- */
-const files = {"assets/face.glb.gz": 1055426, "assets/body.glb": 1201880, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 280050};
+const files = {"assets/face.glb.gz": 1055426, "assets/body.glb": 1201424, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 280050};
 const got = {}, total = Object.values(files).reduce((a, b) => a + b);
 async function grab(url, left = 2) {
   try { return await take(url); } catch (e) { if (!left) throw e; got[url] = 0; await new Promise((k) => setTimeout(k, 500)); return grab(url, left - 1); } // 끊기면 두 번까지 다시 받는다
@@ -95,7 +95,7 @@ function add(gltf) {
         #include <opaque_fragment>`); };
       o.castShadow = o.receiveShadow = false;
     } else if (n.startsWith("속눈썹") || n.startsWith("눈썹")) { o.castShadow = false; if (n.startsWith("속")) { m.color.set(0x4a3222); m.transparent = true; m.opacity = 0.72; m.roughness = 0.8; m.envMapIntensity = 0.3; } }
-    else if (n.startsWith("셔츠")) cloth(m, "b", 28, 28, 0.34);
+    else if (n.startsWith("셔츠")) { cloth(m, "b", 28, 28, 0.34); pockets(o.geometry); }
     else if (n.startsWith("청바지")) cloth(m, "g", 17, 15, 0.62);
     if (n.startsWith("피부") || n.startsWith("가슴") || n.startsWith("손")) { if (n.startsWith("피부")) lids(o); skin(m, n.startsWith("피부"), n.startsWith("손") ? 10 : 24); }
   }
@@ -114,6 +114,20 @@ const wrapLight = (w, k) => `#include <lights_physical_pars_fragment>
         R.directDiffuse += (clamp((d + w) / (1. + w), 0., 1.) - clamp(d, 0., 1.)) * L.color * BRDF_Lambert(M.diffuseColor) * ${k}; }
       #undef RE_Direct
       #define RE_Direct RE_Direct_Wrap`;
+// 겨드랑이처럼 좁게 접힌 자리를 찾아 둘레로 번지게 표시한다(aCalm). 그 자리에서는 결이 면마다 어긋나 찢긴 것처럼 보이므로 옅게 그린다
+function pockets(g) {
+  const p = g.attributes.position, q = g.attributes.normal, ix = g.index.array, n = p.count, id = new Int32Array(n), seen = new Map(), v = [0, 1, 2].map(() => new THREE.Vector3()), e = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < n; i++) { const k = `${Math.round(p.getX(i) * 5e4)},${Math.round(p.getY(i) * 5e4)},${Math.round(p.getZ(i) * 5e4)}`; if (!seen.has(k)) seen.set(k, i); id[i] = seen.get(k); }
+  let w = new Float32Array(n);
+  for (let f = 0; f < ix.length; f += 3) {
+    v.forEach((x, j) => x.fromBufferAttribute(p, ix[f + j])); const mx = (v[0].x + v[1].x + v[2].x) / 3, my = (v[0].y + v[1].y + v[2].y) / 3;
+    if (Math.abs(mx) < 0.11 || Math.abs(mx) > 0.21 || my < -0.06 || my > 0.2) continue;
+    c.subVectors(v[1], v[0]).cross(e.subVectors(v[2], v[0])).normalize();
+    for (let j = 0; j < 3; j++) { const i = ix[f + j], bent = 1 - c.dot(e.fromBufferAttribute(q, i).normalize()); w[id[i]] = Math.max(w[id[i]], smoothstep(bent, 0.1, 0.32)); }
+  }
+  for (let r = 0; r < 7; r++) { const t = w.slice(); for (let f = 0; f < ix.length; f += 3) { const a = id[ix[f]], b = id[ix[f + 1]], d = id[ix[f + 2]], m = Math.max(w[a], w[b], w[d]) * (r < 2 ? 1 : 0.8); if (m > 0) for (const i of [a, b, d]) t[i] = Math.max(t[i], m); } w = t; }
+  g.setAttribute("aCalm", new THREE.BufferAttribute(Float32Array.from(id, (i) => w[i]), 1));
+}
 const armDown = { value: new THREE.Vector2(1, 1) }; // 왼팔·오른팔이 내려온 정도 (겨드랑이 그늘)
 function cloth(m, ch, u, v, k) {
   m.side = THREE.DoubleSide; m.customProgramCacheKey = () => "옷감" + ch; // 셔츠와 바지의 모양 개수가 같으면 한 재질로 묶여 버리므로 이름을 따로 준다
@@ -123,24 +137,26 @@ function cloth(m, ch, u, v, k) {
     s.vertexShader = s.vertexShader.replace("#include <skinnormal_vertex>", `vec3 n0_ = objectNormal;
       #include <skinnormal_vertex>
       mat3 k_ = mat3(skinMatrix); objectNormal = mat3(cross(k_[1], k_[2]), cross(k_[2], k_[0]), cross(k_[0], k_[1])) * n0_ * sign(determinant(k_));`);
-    s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("#if defined( USE_NORMALMAP_TANGENTSPACE )", `{ vec3 g_ = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(normal - 2. * min(0., dot(g_, normal)) * g_); } // 뒤집힌 방향만 면에 비춰 되돌린다. 면 방향으로 갈아 끼우면 겨드랑이가 각져 보인다
+    s.fragmentShader = s.fragmentShader.replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("#if defined( USE_NORMALMAP_TANGENTSPACE )", `{ vec3 g_ = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(normal - 2. * min(0., dot(g_, normal)) * g_ * ${ch === "b" ? "(1. - smoothstep(.15, .8, vCalm))" : "1."}); } // 뒤집힌 방향만 면에 비춰 되돌린다. 면 방향으로 갈아 끼우면 겨드랑이가 각져 보인다
       #if defined( USE_NORMALMAP_TANGENTSPACE )`));
     if (ch === "b") { // 셔츠: 그림 좌표는 어깨와 겨드랑이에서 뭉개지므로, 결은 옷의 원래 위치에서 앞·옆·위 가운데 면이 향한 쪽으로 입힌다
-      s.vertexShader = "varying vec3 vRest, vRestN;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vRest = position * 25.; vRestN = normal;");
-      s.fragmentShader = `uniform sampler2D uWeave, uCrinkle; uniform vec2 uArm; varying vec3 vRest, vRestN;
+      s.vertexShader = "attribute float aCalm; varying float vCalm; varying vec3 vRest, vRestN;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vRest = position * 25.; vRestN = normal; vCalm = aCalm;");
+      s.fragmentShader = `uniform sampler2D uWeave, uCrinkle; uniform vec2 uArm; varying float vCalm; varying vec3 vRest, vRestN;
       ` + s.fragmentShader.replace("#include <map_fragment>", `
       float near_ = 1. / (1. + pow(length(fwidth(vViewPosition)) * 5200., 3.)), bad_, pit_; // 멀면 결을 옅게
       { vec2 a_ = dFdx(vMapUv) * 28., b_ = dFdy(vMapUv) * 28.; vec3 p_ = dFdx(vViewPosition), q_ = dFdy(vViewPosition); // 그림이 한쪽으로 눌리거나 밀도가 벗어난 정도
         float E = dot(p_, p_), F = dot(p_, q_), G = dot(q_, q_), e = dot(a_, a_), f = dot(a_, b_), g = dot(b_, b_), d_ = E * G - F * F, m_ = e * g - f * f, n_ = sqrt(max(m_, 0.) / max(d_, 1e-30));
         bad_ = 1. - (1. - smoothstep(1.6, 2.8, .5 * (G * e - 2. * F * f + E * g) / sqrt(max(d_ * m_, 1e-30)))) * smoothstep(120., 330., n_) * (1. - smoothstep(1000., 1700., n_)); }
-      diffuseColor *= mix(texture2D(map, vMapUv), textureLod(map, vMapUv, 5.), bad_); // 뭉개진 자리는 둘레 색으로
       vec3 rx_ = dFdx(vRest), ry_ = dFdy(vRest), rn_ = abs(vRestN); bool side_ = rn_.x > max(rn_.y, rn_.z), top_ = rn_.y > rn_.z; // 방향을 섞으면 결이 겹쳐 물결무늬가 생기므로 하나만 고른다
       vec2 kp_ = side_ ? vRest.zy : top_ ? vRest.xz : vRest.xy, kx_ = side_ ? rx_.zy : top_ ? rx_.xz : rx_.xy, ky_ = side_ ? ry_.zy : top_ ? ry_.xz : ry_.xy;
-      { vec3 o_ = vRest / 25.; float in_ = smoothstep(.35, .75, abs(vRestN.x)) * smoothstep(.032, .010, abs(abs(o_.x) - .164 + .1 * o_.y)) * smoothstep(.046, .022, abs(o_.z)) * smoothstep(-.24, -.10, o_.y) * smoothstep(.13, .06, o_.y); // 팔과 몸통 사이 틈: 빛이 들지 않는 안쪽
+      vec3 fr_ = cross(rx_, ry_); fr_ /= length(fr_) + 1e-20; float even_ = smoothstep(.30, .55, side_ ? abs(fr_.x) : top_ ? abs(fr_.y) : abs(fr_.z)) * smoothstep(.45, .85, abs(dot(fr_, normalize(vRestN)))) * (1. - smoothstep(.15, .8, vCalm)); // 겨드랑이처럼 좁게 접힌 면에서는 무늬가 조각나므로 지운다
+      near_ *= even_; bad_ = max(bad_, 1. - even_);
+      diffuseColor *= mix(texture2D(map, vMapUv), mix(textureLod(map, vMapUv, 5.), textureLod(map, vec2(.5, .6), 8.), smoothstep(.15, .8, vCalm)), bad_); // 뭉개진 자리는 둘레 색으로, 접힌 자리는 천의 평균색으로
+      { vec3 o_ = vRest / 25.; float in_ = mix(smoothstep(.35, .75, abs(vRestN.x)), .55, smoothstep(.15, .8, vCalm)) * smoothstep(.032, .010, abs(abs(o_.x) - .164 + .1 * o_.y)) * smoothstep(.046, .022, abs(o_.z)) * smoothstep(-.24, -.10, o_.y) * smoothstep(.13, .06, o_.y); // 팔과 몸통 사이 틈: 빛이 들지 않는 안쪽
         diffuseColor.rgb *= 1. - vec3(.68, .73, .78) * (pit_ = in_ * (o_.x > 0. ? uArm.x : uArm.y)); }
       float knit_ = textureGrad(uWeave, kp_, kx_ * 1.7, ky_ * 1.7).r; diffuseColor.rgb *= 1. + (knit_ - .5) * ${k} * near_;
       // 리넨의 세로 잔구김: 앞과 옆 그림을 부드럽게 섞는다
-      vec2 cw_ = pow(rn_.zx + .001, vec2(5.)); cw_ /= cw_.x + cw_.y; vec3 c1_ = texture2D(uCrinkle, vRest.xy * .154).rgb - .5, c2_ = texture2D(uCrinkle, vRest.zy * .154 + .37).rgb - .5; float still_ = 1. - pit_;
+      vec2 cw_ = pow(rn_.zx + .001, vec2(5.)); cw_ /= cw_.x + cw_.y; vec3 c1_ = texture2D(uCrinkle, vRest.xy * .154).rgb - .5, c2_ = texture2D(uCrinkle, vRest.zy * .154 + .37).rgb - .5; float still_ = (1. - pit_) * even_;
       float crk_ = c1_.r * cw_.x + c2_.r * cw_.y; diffuseColor.rgb *= 1. + crk_ * vec3(.19, .21, .24) * still_; // 골은 조금 어둡고 누렇다`).replace("#include <normal_fragment_maps>", `vec3 ng_ = normal;
       #include <normal_fragment_maps>
       normal = normalize(mix(mix(normal, ng_, bad_), normalize(vViewPosition), .9 * smoothstep(.1, .7, pit_))); // 그늘진 틈에서는 성긴 면의 경계가 보이지 않게 방향을 하나로 모은다
