@@ -23,14 +23,17 @@ python3 -m http.server 8000
 | 파일 | 내용 |
 |---|---|
 | `main.js` | 조명, 재질, 동작 섞기, 표정, 조작 |
+| `life.js` | 숨, 무게 옮기기, 누르면 반응 |
+| `swing.js` | 움직일 때 흔들리는 옷자락 |
+| `hair.js` | 머리카락 그리기, 커서에 쓸림 |
+| `post.js` | 화면 마무리 효과 |
 | `props.js` | 바닥, 그림자, 의자, 휴대폰, 컵 |
 | `assets/face.glb.gz` | 얼굴, 표정 10개, 뼈대 54개 |
 | `assets/body.glb` | 셔츠, 청바지, 신발, 손 |
-| `assets/hair.glb` | 기본 머리카락 |
-| `assets/hair_thin.glb`, `assets/hair_more.glb` | 화면이 열린 뒤 받는 가는 머리카락 (뒤엣것은 PC만) |
+| `assets/strands_a.bin.gz`, `assets/strands_b.bin.gz` | 머리카락 가닥 (뒤엣것은 화면이 열린 뒤 받음) |
 | `assets/motion.bin.gz` | 동작 11개 (초당 30장) |
 | `assets/cloth.bin.gz` | 동작마다 계산한 셔츠·바지 주름 (화면이 열린 뒤 받음) |
-| `assets/weave.webp` | 가까이서 보이는 실 결 |
+| `assets/weave.webp`, `assets/crinkle.webp`, `assets/pores.webp` | 가까이서 보이는 실 결, 리넨 잔구김, 살결 |
 
 ## 출처
 
