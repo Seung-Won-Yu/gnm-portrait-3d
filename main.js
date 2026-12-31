@@ -45,7 +45,7 @@ scene.environment = studio(renderer); scene.environmentIntensity = 0.55;
 const post = makePost(renderer, { light: touch });
 
 /* ---------- 불러오기 ---------- */
-const files = {"assets/face.glb.gz": 1055426, "assets/body.glb": 1216760, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 280050};
+const files = {"assets/face.glb.gz": 1055426, "assets/body.glb": 1203352, "assets/strands_a.bin.gz": 986203, "assets/motion.bin.gz": 280050};
 const got = {}, total = Object.values(files).reduce((a, b) => a + b);
 async function grab(url, left = 2) {
   try { return await take(url); } catch (e) { if (!left) throw e; got[url] = 0; await new Promise((k) => setTimeout(k, 500)); return grab(url, left - 1); } // 끊기면 두 번까지 다시 받는다
@@ -148,15 +148,18 @@ function cloth(m, ch, u, v, k) {
         normal = normalize(abs(dt) * normal - sign(dt) * (hx_ * r1 + hy_ * r2)); }
       { float z_ = near_ * .0008, hx_ = (textureGrad(uWeave, kp_ + kx_, kx_ * 1.7, ky_ * 1.7).r - knit_) * z_, hy_ = (textureGrad(uWeave, kp_ + ky_, kx_ * 1.7, ky_ * 1.7).r - knit_) * z_; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
         normal = normalize(abs(dt) * normal - sign(dt) * (hx_ * r1 + hy_ * r2)); } // 실의 올록볼록함`);
-    } else s.fragmentShader = "uniform sampler2D uWeave;\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+    } else { // 청바지: 세로 실의 줄은 옷의 원래 위치로 입혀 골반에서 휘지 않게 한다
+      s.vertexShader = "varying vec3 vRest, vRestN;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vRest = position * 25.; vRestN = normal;");
+      s.fragmentShader = "uniform sampler2D uWeave; varying vec3 vRest, vRestN;\n" + s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
       float near_ = 1. / (1. + pow(max(length(fwidth(vMapUv)), length(fwidth(vViewPosition))) * 5200., 3.)); // 멀거나 늘어난 곳에서는 결을 옅게. 그림이 성긴 조각은 실제 거리로 정해 빗금이 남지 않게
       { vec2 a_ = dFdx(vMapUv) * vec2(${u}., ${v}.), b_ = dFdy(vMapUv) * vec2(${u}., ${v}.); vec3 p_ = dFdx(vViewPosition), q_ = dFdy(vViewPosition); // 결이 한쪽으로 눌린 정도(1 이면 고름). 심하면 지운다
         float E = dot(p_, p_), F = dot(p_, q_), G = dot(q_, q_), e = dot(a_, a_), f = dot(a_, b_), g = dot(b_, b_), d_ = E * G - F * F, m_ = e * g - f * f;
         near_ *= 1. - smoothstep(1.6, 2.8, .5 * (G * e - 2. * F * f + E * g) / sqrt(max(d_ * m_, 1e-30))); }
       diffuseColor.rgb *= 1. + (texture2D(uWeave, vMapUv * vec2(${u}., ${v}.), .7).${ch} - .5) * ${k} * near_;
-      { float s_ = texture2D(uWeave, vMapUv * vec2(9., 5.)).b - .5, t_ = texture2D(uWeave, vMapUv * vec2(3.7, 1.9) + .31).b - .5, l_ = dot(diffuseColor.rgb, vec3(.3, .5, .2)); diffuseColor.rgb = diffuseColor.rgb * (1. + s_ * .34 + t_ * .18) + vec3(.030, .036, .042) * max(0., s_ * 1.1 + (texture2D(uWeave, vMapUv * vec2(${u}., ${v}.)).${ch} - .5)) * smoothstep(.0, .06, l_); }`).replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+      { vec2 dw_ = pow(abs(vRestN.zx) + .001, vec2(6.)); dw_ /= dw_.x + dw_.y; float s_ = dot(dw_, vec2(texture2D(uWeave, vRest.xy * vec2(.32, .22)).b, texture2D(uWeave, vRest.zy * vec2(.32, .22) + .4).b)) - .5, t_ = dot(dw_, vec2(texture2D(uWeave, vRest.xy * vec2(.13, .08) + .31).b, texture2D(uWeave, vRest.zy * vec2(.13, .08) + .7).b)) - .5, l_ = dot(diffuseColor.rgb, vec3(.3, .5, .2)); { float leg_ = mix(.2, 1., smoothstep(-.36, -.54, vRest.y / 25.)); s_ *= leg_; t_ *= leg_; } /* 골반에서는 천이 옆으로 당겨져 줄이 물결치므로 옅게 */ diffuseColor.rgb = diffuseColor.rgb * (1. + s_ * .34 + t_ * .18) + vec3(.030, .036, .042) * max(0., s_ * 1.1 + (texture2D(uWeave, vMapUv * vec2(${u}., ${v}.)).${ch} - .5)) * smoothstep(.0, .06, l_); }`).replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
       { vec2 w_ = vMapUv * vec2(${u}., ${v}.); float z_ = near_ * .0011, h_ = texture2D(uWeave, w_, .9).${ch}, hx_ = (texture2D(uWeave, w_ + dFdx(w_), .9).${ch} - h_) * z_, hy_ = (texture2D(uWeave, w_ + dFdy(w_), .9).${ch} - h_) * z_; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1);
         normal = normalize(abs(dt) * normal - sign(dt) * (hx_ * r1 + hy_ * r2)); } // 실의 올록볼록함`);
+    }
     s.fragmentShader = s.fragmentShader
       .replace("#include <opaque_fragment>", `{ float e_ = pow(1. - saturate(abs(dot(normal, normalize(vViewPosition)))), 3.); outgoingLight += (reflectedLight.directDiffuse * .5 + reflectedLight.indirectDiffuse * .4) * e_ * ${ch === "b" ? "vec3(.55, .52, .46)" : "vec3(.75, .85, 1.)"}; }\n#include <opaque_fragment>`)
       .replace("#include <lights_fragment_begin>", softShadow("vec3(1.)")).replace("#include <lights_physical_pars_fragment>", wrapLight(ch === "b" ? "vec3(.34, .32, .30)" : "vec3(.10)", ".9"));
